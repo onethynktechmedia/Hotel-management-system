@@ -1,10 +1,10 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import supabase from '@/lib/db'
 import { User, Order, Dish, Table, CartItem } from '@/types'
-import { LogOut, ShoppingCart, Plus, Minus, ArrowLeft, Users, Clock, CheckCircle, X, Crown, Printer, RotateCcw, History, UtensilsCrossed, Link as LinkIcon, Bell } from 'lucide-react'
+import { LogOut, ShoppingCart, Plus, Minus, ArrowLeft, Users, Clock, CheckCircle, X, Crown, Printer, RotateCcw, History, UtensilsCrossed, Link as LinkIcon, Bell, Search } from 'lucide-react'
 import { playClickSound, playSuccessSound, playErrorSound, playPrintSound, playNotificationSound } from '@/lib/sound-effects'
 import GoogleTranslate from '@/components/GoogleTranslate'
 import DPKLoader from '@/components/DPKLoader'
@@ -30,12 +30,14 @@ export default function WaiterPage() {
   const [orders, setOrders] = useState<Order[]>([])
   const [cart, setCart] = useState<CartItem[]>([])
   const [selectedTable, setSelectedTable] = useState<Table | null>(null)
+  const [orderType, setOrderType] = useState<'Normal' | 'Parcel'>('Normal')
   const [currentStep, setCurrentStep] = useState<Step>('tables')
   const [loading, setLoading] = useState(true)
   const [showLoader, setShowLoader] = useState(true)
   const [selectedCategory, setSelectedCategory] = useState<string>('all')
   const [selectedFoodType, setSelectedFoodType] = useState<string>('all')
   const [submitting, setSubmitting] = useState(false)
+  const orderSubmissionLock = useRef(false)
   const [alteringOrder, setAlteringOrder] = useState<Order | null>(null)
   const [newTableId, setNewTableId] = useState<string | null>(null)
   const [showMasterTableModal, setShowMasterTableModal] = useState(false)
@@ -57,6 +59,7 @@ export default function WaiterPage() {
   const [orderDescription, setOrderDescription] = useState('')
   const [tableFilter, setTableFilter] = useState<string>('all')
   const [searchTerm, setSearchTerm] = useState<string>('')
+  const [dishSearchTerm, setDishSearchTerm] = useState('')
   const [showProfileDropdown, setShowProfileDropdown] = useState(false)
 
   const dishTypes = ['Normal', 'Medium', 'Spicy', 'Extra Spicy']
@@ -170,6 +173,8 @@ export default function WaiterPage() {
 
   const handleTableSelect = async (table: Table) => {
     setSelectedTable(table)
+    setOrderType('Normal')
+    setDishSearchTerm('')
 
     // For master tables, always allow taking orders (regardless of occupied status)
     if (table.is_master) {
@@ -200,6 +205,8 @@ export default function WaiterPage() {
 
   const handleBackToTables = () => {
     setSelectedTable(null)
+    setOrderType('Normal')
+    setDishSearchTerm('')
     setCart([])
     setTableOrders([])
     setSelectedItemsToRepeat([])
@@ -208,11 +215,15 @@ export default function WaiterPage() {
 
   const handleNewOrder = () => {
     setCart([])
+    setRepeatOrderCart([])
+    setSelectedItemsToRepeat([])
+    setDishSearchTerm('')
     setCurrentStep('dishes')
   }
 
   const handleViewPreviousOrders = () => {
     setSelectedItemsToRepeat([])
+    setRepeatOrderCart([])
     setCurrentStep('previous-orders')
   }
 
@@ -262,6 +273,9 @@ export default function WaiterPage() {
       alert('Please select at least one item to repeat')
       return
     }
+
+    if (orderSubmissionLock.current) return
+    orderSubmissionLock.current = true
 
     const cartItems: CartItem[] = itemsToUse.map(item => ({
       dish_id: item.dish_id,
@@ -366,7 +380,7 @@ export default function WaiterPage() {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            table_id: selectedTable?.id,
+            table_id: selectedTable?.id || null,
             waiter_id: userId,
             status: 'pending',
             total_amount: cartItems.reduce((sum, item) => sum + (item.price * item.quantity), 0),
@@ -455,6 +469,7 @@ export default function WaiterPage() {
       console.error('Error submitting repeated order:', error)
       alert('Failed to submit repeated order. Please try again.')
     } finally {
+      orderSubmissionLock.current = false
       setSubmitting(false)
     }
   }
@@ -503,6 +518,9 @@ export default function WaiterPage() {
       return
     }
 
+    if (orderSubmissionLock.current) return
+    orderSubmissionLock.current = true
+
     setSubmitting(true)
     try {
       console.log('Submitting order for table:', selectedTable?.id)
@@ -518,7 +536,7 @@ export default function WaiterPage() {
       // Check if there's already a pending order for this table and customer
       const existingOrdersResponse = await fetch('/api/orders')
       const allOrders = await existingOrdersResponse.json()
-      const existingOrder = allOrders.find((o: any) =>
+      const existingOrder = orderType === 'Parcel' ? null : allOrders.find((o: any) =>
         o.table_id === selectedTable?.id &&
         o.status === 'pending' &&
         (o.customer_name === customerName || (!o.customer_name && !customerName))
@@ -599,7 +617,8 @@ export default function WaiterPage() {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            table_id: selectedTable?.id,
+            table_id: selectedTable?.id || null,
+            order_type: orderType,
             waiter_id: userId,
             status: 'pending',
             total_amount: getCartTotal(),
@@ -644,17 +663,18 @@ export default function WaiterPage() {
 
         console.log('Order items created via API')
 
-        // Update table status to occupied via API to avoid CORS
-        // For master tables, they're already marked as occupied when created, but we ensure it stays occupied
-        const tableResponse = await fetch('/api/tables', {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: selectedTable?.id, is_occupied: true })
-        })
+        // Parcel orders have no table to occupy.
+        if (selectedTable) {
+          const tableResponse = await fetch('/api/tables', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: selectedTable.id, is_occupied: true })
+          })
 
-        if (!tableResponse.ok) {
-          console.error('Table update failed')
-          throw new Error('Failed to update table status')
+          if (!tableResponse.ok) {
+            console.error('Table update failed')
+            throw new Error('Failed to update table status')
+          }
         }
 
         console.log('Table updated to occupied')
@@ -687,7 +707,7 @@ export default function WaiterPage() {
               user_id: targetUser.id,
               order_id: orderData.id,
               type: 'new_order',
-              message: `New order for Table ${selectedTable?.table_number} by ${user?.name}`,
+              message: `${orderType === 'Parcel' ? 'New Parcel order' : `New order for Table ${selectedTable?.table_number}`} by ${user?.name}`,
               is_read: false
             })
           })
@@ -755,6 +775,7 @@ export default function WaiterPage() {
       console.error('Error submitting order:', error)
       alert('Failed to submit order. Please try again.')
     } finally {
+      orderSubmissionLock.current = false
       setSubmitting(false)
     }
   }
@@ -1110,8 +1131,17 @@ export default function WaiterPage() {
   }
 
   const handleStartRepeatOrder = async (order: Order) => {
+    // Each repeat session starts empty so a previous cart cannot be submitted
+    // accidentally for a different order.
+    setRepeatOrderCart([])
+    setSelectedItemsToRepeat([])
     setSelectedTable(order.tables || null)
     setRepeatingOrder(order)
+
+    if (order.order_type === 'Parcel' || !order.table_id) {
+      setCurrentStep('repeat-order')
+      return
+    }
     
     // Fetch orders for this table
     try {
@@ -1177,6 +1207,9 @@ export default function WaiterPage() {
       return
     }
 
+    if (orderSubmissionLock.current) return
+    orderSubmissionLock.current = true
+
     setSubmitting(true)
     try {
       // Add items to existing order
@@ -1229,6 +1262,7 @@ export default function WaiterPage() {
       console.error('Error submitting repeat order:', error)
       alert('Failed to submit repeat order')
     } finally {
+      orderSubmissionLock.current = false
       setSubmitting(false)
     }
   }
@@ -1269,7 +1303,7 @@ export default function WaiterPage() {
     // Order details
     const isMasterTable = viewingBill.tables?.is_master || false
     escpos += `Order #: ${formatOrderId(viewingBill.id)}\n`
-    escpos += `Table: ${viewingBill.tables?.table_number}${isMasterTable ? ' (M)' : ''}\n`
+    escpos += `Table: ${viewingBill.order_type === 'Parcel' || !viewingBill.table_id ? 'PARCEL' : `${viewingBill.tables?.table_number}${isMasterTable ? ' (M)' : ''}`}\n`
     escpos += `Date: ${new Date(viewingBill.created_at).toLocaleString()}\n`
     escpos += `Waiter: ${viewingBill.users?.name}\n`
     escpos += '====================\n'
@@ -1381,7 +1415,7 @@ export default function WaiterPage() {
   </div>
   <div style="display: flex; justify-content: space-between;">
     <span>TABLE:</span>
-    <span>${viewingBill.tables?.table_number}${isMasterTable ? ' (M)' : ''}</span>
+    <span>${viewingBill.order_type === 'Parcel' || !viewingBill.table_id ? 'PARCEL' : `${viewingBill.tables?.table_number}${isMasterTable ? ' (M)' : ''}`}</span>
   </div>
   <div style="display: flex; justify-content: space-between;">
     <span>WAITER:</span>
@@ -1528,7 +1562,11 @@ ${itemsList}
   const filteredDishes = dishes.filter(dish => {
     const categoryMatch = selectedCategory === 'all' || dish.category === selectedCategory
     const foodTypeMatch = selectedFoodType === 'all' || dish.food_type === selectedFoodType
-    return categoryMatch && foodTypeMatch
+    const query = dishSearchTerm.trim().toLowerCase()
+    const searchMatch = !query || [dish.name, dish.marathi_name, dish.category, dish.description]
+      .filter(Boolean)
+      .some(value => value!.toLowerCase().includes(query))
+    return categoryMatch && foodTypeMatch && searchMatch
   })
 
   const categories = ['all', 'Starters', 'Main Course', 'Bread', 'Sides', 'Desserts', 'Beverages']
@@ -1653,6 +1691,26 @@ ${itemsList}
         {/* Step 1: Tables Selection */}
         {currentStep === 'tables' && (
           <div>
+            <div className="flex flex-col sm:flex-row gap-3 mb-6">
+              <button
+                onClick={() => { playClickSound(); setOrderType('Normal'); setSelectedTable(null) }}
+                className="flex-1 rounded-xl bg-[#5D3A1A] px-5 py-3 text-left font-semibold text-white"
+              >
+                Dine In <span className="block text-sm font-normal text-white/80">Select a table below</span>
+              </button>
+              <button
+                onClick={() => {
+                  playClickSound()
+                  setOrderType('Parcel')
+                  setSelectedTable(null)
+                  setCart([])
+                  setCurrentStep('dishes')
+                }}
+                className="flex-1 rounded-xl border-2 border-[#8B4513] bg-white px-5 py-3 text-left font-semibold text-[#5D3A1A] hover:bg-amber-50"
+              >
+                Parcel <span className="block text-sm font-normal text-gray-600">Create a takeaway order</span>
+              </button>
+            </div>
             {/* Summary Cards */}
             <div className="grid grid-cols-4 gap-2 sm:gap-3 mb-6">
               <div className="bg-white rounded-xl p-3 sm:p-4 shadow-sm border border-amber-200 flex flex-col items-center justify-center">
@@ -2210,15 +2268,15 @@ ${itemsList}
         )}
 
         {/* Step 2: Dishes Selection */}
-        {currentStep === 'dishes' && selectedTable && (
+        {currentStep === 'dishes' && (selectedTable || orderType === 'Parcel') && (
           <div>
             <div className="mb-3 sm:mb-6 bg-[#F5F5DC] rounded-2xl p-3 sm:p-4 border-2 border-[#8B4513]">
               <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
                 <div>
                   <h2 className="text-xl sm:text-2xl font-bold text-gray-900 mb-1">
-                    Table {selectedTable.table_number}
+                    {orderType === 'Parcel' ? 'Parcel Order' : `Table ${selectedTable?.table_number}`}
                   </h2>
-                  <p className="text-xs sm:text-sm text-gray-900">{selectedTable.capacity} seats</p>
+                  <p className="text-xs sm:text-sm text-gray-900">{orderType === 'Parcel' ? 'Takeaway order' : `${selectedTable?.capacity} seats`}</p>
                 </div>
                 <button
                   onClick={() => { playClickSound(); handleBackToTables() }}
@@ -2227,6 +2285,31 @@ ${itemsList}
                   <ArrowLeft className="w-3 h-3 sm:w-4 sm:h-4" />
                   Change
                 </button>
+              </div>
+            </div>
+
+            <div className="mb-3 sm:mb-4">
+              <label htmlFor="waiter-dish-search" className="sr-only">Search dishes</label>
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-amber-700" />
+                <input
+                  id="waiter-dish-search"
+                  type="search"
+                  value={dishSearchTerm}
+                  onChange={(event) => setDishSearchTerm(event.target.value)}
+                  placeholder="Search dishes by name..."
+                  className="w-full rounded-xl border border-amber-200 bg-white py-3 pl-10 pr-11 text-sm text-gray-900 shadow-sm outline-none transition focus:border-amber-700 focus:ring-2 focus:ring-amber-200"
+                />
+                {dishSearchTerm && (
+                  <button
+                    type="button"
+                    onClick={() => { playClickSound(); setDishSearchTerm('') }}
+                    aria-label="Clear dish search"
+                    className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-gray-500 transition hover:bg-amber-50 hover:text-gray-900"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
               </div>
             </div>
 
@@ -2290,7 +2373,62 @@ ${itemsList}
             {/* Customer Name Input */}
             {/* Dishes List */}
             <div className="bg-white rounded-2xl shadow-xl overflow-hidden mb-20 sm:mb-8">
-              <div className="overflow-x-auto">
+              <div className="divide-y divide-gray-200 sm:hidden">
+                {filteredDishes.length === 0 ? (
+                  <p className="p-6 text-center text-sm text-gray-600">{dishSearchTerm ? `No dishes found for "${dishSearchTerm}".` : 'No dishes match the selected filters.'}</p>
+                ) : filteredDishes.map((dish) => {
+                  const selectedType = selectedDishTypes[dish.id] || 'Normal'
+                  const itemCount = cart
+                    .filter(item => item.dish_id === dish.id && item.dish_type === selectedType)
+                    .reduce((total, item) => total + item.quantity, 0)
+
+                  return (
+                    <div key={dish.id} className="min-w-0 p-3">
+                      <div className="flex min-w-0 items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex min-w-0 items-center gap-2">
+                            {getFoodTypeIcon(dish.food_type)}
+                            <h3 className="truncate font-bold text-sm text-gray-900">{dish.name}</h3>
+                          </div>
+                          <p className="mt-0.5 truncate pl-7 text-xs text-gray-600">{dish.category}</p>
+                        </div>
+                        <div className="flex shrink-0 flex-col items-end gap-1">
+                          <span className="font-bold text-sm text-gray-900">₹{dish.price.toFixed(2)}</span>
+                          <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${dish.is_available ? 'bg-amber-100 text-[#5D3A1A]' : 'bg-gray-100 text-gray-600'}`}>
+                            {dish.is_available ? 'Available' : 'Unavailable'}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="mt-2 flex items-center gap-2">
+                        <select
+                          aria-label={`Customization for ${dish.name}`}
+                          value={selectedType}
+                          onChange={(e) => setSelectedDishTypes({ ...selectedDishTypes, [dish.id]: e.target.value })}
+                          className="h-9 min-w-0 flex-1 rounded-md border border-amber-300 bg-white px-2 text-xs text-gray-900"
+                        >
+                          {dishTypes.map(type => <option key={type} value={type}>{type}</option>)}
+                        </select>
+                        <button
+                          onClick={() => { playClickSound(); addToCart(dish, selectedType) }}
+                          disabled={!dish.is_available}
+                          aria-label={itemCount > 0 ? `${itemCount} ${dish.name} added` : `Add ${dish.name}`}
+                          className={`flex h-11 min-w-[88px] shrink-0 items-center justify-center gap-1 rounded-lg border-2 px-3 text-sm font-semibold transition-colors disabled:cursor-not-allowed ${
+                            !dish.is_available
+                              ? 'border-amber-300 bg-amber-200 text-gray-600'
+                              : itemCount > 0
+                                ? 'border-[#5D3A1A] bg-white text-[#5D3A1A] hover:bg-amber-50'
+                                : 'border-[#5D3A1A] bg-[#5D3A1A] text-white hover:bg-[#8B4513]'
+                          }`}
+                        >
+                          {itemCount > 0 ? itemCount : <><Plus className="h-4 w-4" /><span>Add</span></>}
+                        </button>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+
+              <div className="hidden sm:block overflow-x-auto">
                 <table className="w-full">
                   <thead className="bg-[#D2691E]">
                     <tr>
@@ -2301,7 +2439,13 @@ ${itemsList}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-200">
-                    {filteredDishes.map((dish) => (
+                    {filteredDishes.length === 0 ? (
+                      <tr>
+                        <td colSpan={4} className="px-3 py-8 text-center text-sm text-gray-600">
+                          {dishSearchTerm ? `No dishes found for "${dishSearchTerm}".` : 'No dishes match the selected filters.'}
+                        </td>
+                      </tr>
+                    ) : filteredDishes.map((dish) => (
                       <tr key={dish.id} className="hover:bg-[#F5F5DC] transition-colors">
                         <td className="px-2 sm:px-3 py-2">
                           <div className="flex flex-col">
@@ -2404,13 +2548,13 @@ ${itemsList}
         )}
 
         {/* Step 3: Cart Review */}
-        {currentStep === 'cart' && selectedTable && (
+        {currentStep === 'cart' && (selectedTable || orderType === 'Parcel') && (
           <div className="max-w-3xl mx-auto">
             <div className="mb-6 sm:mb-8 bg-[#F5F5DC] rounded-2xl p-4 sm:p-6 border-2 border-[#8B4513]">
               <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
                 <div>
                   <h2 className="text-2xl sm:text-3xl font-bold text-gray-900 mb-1 sm:mb-2">
-                    Review Order - Table {selectedTable.table_number}
+                    {orderType === 'Parcel' ? 'Review Parcel Order' : `Review Order - Table ${selectedTable?.table_number}`}
                   </h2>
                   <p className="text-sm sm:text-base text-gray-900">Confirm your order before sending to kitchen</p>
                 </div>
@@ -2879,7 +3023,7 @@ ${itemsList}
                   <div className="flex justify-between items-center mb-3">
                     <div>
                       <p className="text-xs text-gray-900 uppercase tracking-wide">Table</p>
-                      <p className="font-bold text-gray-900">{viewingBill.tables?.table_number}</p>
+                      <p className="font-bold text-gray-900">{viewingBill.order_type === 'Parcel' || !viewingBill.table_id ? 'PARCEL' : viewingBill.tables?.table_number}</p>
                     </div>
                     <div className="text-right">
                       <p className="text-xs text-gray-900 uppercase tracking-wide">Time</p>
@@ -3297,7 +3441,7 @@ ${itemsList}
                 )
 
                 const tableGroups = waiterOrders.reduce((acc, order) => {
-                  const tableId = order.table_id
+                  const tableId = order.table_id || `parcel-${order.id}`
                   if (!acc[tableId]) {
                     acc[tableId] = {
                       table: order.tables,
@@ -3329,13 +3473,15 @@ ${itemsList}
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                     {filteredGroups.map((group: any) => (
                       <div
-                        key={group.table.id}
+                        key={group.table?.id || group.orders[0].id}
                         className="bg-white rounded-2xl shadow-lg p-4 border-2 border-amber-200 hover:border-amber-300 hover:shadow-2xl transition-all duration-300 transform hover:-translate-y-1"
                       >
                         <div className="flex justify-between items-start mb-3">
                           <div>
-                            <h3 className="text-xl font-bold text-gray-900">Table {group.table.table_number}</h3>
-                            <p className="text-sm text-gray-900">{group.table.capacity} seats</p>
+                            <h3 className="text-xl font-bold text-gray-900">
+                              {group.table ? `Table ${group.table.table_number}` : 'Parcel Order'}
+                            </h3>
+                            <p className="text-sm text-gray-900">{group.table ? `${group.table.capacity} seats` : (group.orders[0].customer_name || 'Takeaway')}</p>
                           </div>
                           <span className="px-3 py-1 rounded-full text-xs font-bold bg-[#5D3A1A] text-white">
                             {group.orders.length} order{group.orders.length > 1 ? 's' : ''}

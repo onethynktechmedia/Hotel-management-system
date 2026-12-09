@@ -156,6 +156,11 @@ export default function AdminDashboard() {
   const [isOnline, setIsOnline] = useState(true)
   const [menuSearchTerm, setMenuSearchTerm] = useState('')
   const [posSearchQuery, setPosSearchQuery] = useState('')
+  const [posDishSearchQuery, setPosDishSearchQuery] = useState('')
+  const [menuSearchQuery, setMenuSearchQuery] = useState('')
+  const [offersSearchQuery, setOffersSearchQuery] = useState('')
+  const [tablesSearchQuery, setTablesSearchQuery] = useState('')
+  const [tableStatusFilter, setTableStatusFilter] = useState<'all' | 'available' | 'occupied' | 'reserved' | 'cleaning'>('all')
   const [posRefreshing, setPosRefreshing] = useState(false)
   const [showBillPreview, setShowBillPreview] = useState(false)
   const [billDiscountAmount, setBillDiscountAmount] = useState('')
@@ -171,6 +176,7 @@ export default function AdminDashboard() {
   const [showAdminOrderModal, setShowAdminOrderModal] = useState(false)
   const [adminOrderCart, setAdminOrderCart] = useState<any[]>([])
   const [adminOrderTable, setAdminOrderTable] = useState<Table | null>(null)
+  const [adminOrderType, setAdminOrderType] = useState<'Normal' | 'Parcel'>('Normal')
   const [adminOrderCustomerName, setAdminOrderCustomerName] = useState('')
   const [adminOrderCustomerMobile, setAdminOrderCustomerMobile] = useState('')
   const [adminOrderCategory, setAdminOrderCategory] = useState<string>('all')
@@ -776,10 +782,10 @@ export default function AdminDashboard() {
       if (dishesRes && dishesRes.length > 0) {
         setDishes(dishesRes)
       }
-      if (tablesRes && tablesRes.length > 0) {
+      if (Array.isArray(tablesRes)) {
         setTables(tablesRes)
       }
-      if (paymentsRes && (paymentsRes.data || paymentsRes).length > 0) {
+      if (Array.isArray(paymentsRes?.data || paymentsRes)) {
         setPayments(paymentsRes.data || paymentsRes)
       }
       if (notificationsRes && (notificationsRes.data || notificationsRes).length > 0) {
@@ -790,10 +796,10 @@ export default function AdminDashboard() {
       if (dishesRes && dishesRes.length > 0) {
         localStorage.setItem('cached_dishes', JSON.stringify(dishesRes))
       }
-      if (tablesRes && tablesRes.length > 0) {
+      if (Array.isArray(tablesRes)) {
         localStorage.setItem('cached_tables', JSON.stringify(tablesRes))
       }
-      if (paymentsRes && (paymentsRes.data || paymentsRes).length > 0) {
+      if (Array.isArray(paymentsRes?.data || paymentsRes)) {
         localStorage.setItem('cached_payments', JSON.stringify(paymentsRes.data || paymentsRes))
       }
       if (notificationsRes && (notificationsRes.data || notificationsRes).length > 0) {
@@ -1349,7 +1355,7 @@ export default function AdminDashboard() {
       escposContent += `Bill No: ${formatOrderId(viewingBill.id)}\n`
       escposContent += `Date: ${new Date(viewingBill.created_at).toLocaleDateString()}\n`
       escposContent += `Time: ${new Date(viewingBill.created_at).toLocaleTimeString()}\n`
-      escposContent += `Table: ${viewingBill.tables?.is_master ? `${viewingBill.tables?.table_number || 'N/A'} (M)` : (viewingBill.tables?.table_number || 'N/A')}\n`
+      escposContent += `Table: ${viewingBill.order_type === 'Parcel' || !viewingBill.table_id ? 'PARCEL' : viewingBill.tables?.is_master ? `${viewingBill.tables?.table_number || 'N/A'} (M)` : (viewingBill.tables?.table_number || 'N/A')}\n`
       escposContent += `Waiter: ${viewingBill.users?.name || 'N/A'}\n`
       escposContent += `Payment: ${billPaymentType === 'upi' ? 'UPI' : billPaymentType === 'card' ? 'CARD' : billPaymentType === 'cash' ? 'CASH' : 'CASH'}\n`
       escposContent += '--------------------------\n'
@@ -1473,7 +1479,7 @@ export default function AdminDashboard() {
   </div>
   <div style="display: flex; justify-content: space-between;">
     <span>TABLE:</span>
-    <span>${viewingBill.tables?.table_number}${isMasterTable ? ' (M)' : ''}</span>
+    <span>${viewingBill.order_type === 'Parcel' || !viewingBill.table_id ? 'PARCEL' : `${viewingBill.tables?.table_number}${isMasterTable ? ' (M)' : ''}`}</span>
   </div>
   <div style="display: flex; justify-content: space-between;">
     <span>WAITER:</span>
@@ -1675,7 +1681,7 @@ ${groupOrderItems(billOrderItems).map((item: any) => {
       escposContent += `Bill No: ${formatOrderId(selectedOrderForBilling.id)}\n`
       escposContent += `Date: ${new Date(selectedOrderForBilling.created_at).toLocaleDateString()}\n`
       escposContent += `Time: ${new Date(selectedOrderForBilling.created_at).toLocaleTimeString()}\n`
-      escposContent += `Table: ${selectedOrderForBilling.tables?.is_master ? `${selectedOrderForBilling.tables?.table_number} (M)` : selectedOrderForBilling.tables?.table_number}\n`
+      escposContent += `Table: ${selectedOrderForBilling.order_type === 'Parcel' || !selectedOrderForBilling.table_id ? 'PARCEL' : selectedOrderForBilling.tables?.is_master ? `${selectedOrderForBilling.tables?.table_number} (M)` : selectedOrderForBilling.tables?.table_number}\n`
       escposContent += `Waiter: ${selectedOrderForBilling.users?.name}\n`
       escposContent += `Customer: ${selectedOrderForBilling.customer_name || 'Guest'}\n`
       escposContent += `Payment: ${billPaymentType === 'upi' ? 'UPI' : billPaymentType === 'card' ? 'CARD' : billPaymentType === 'cash' ? 'CASH' : 'CASH'}\n`
@@ -1809,7 +1815,7 @@ ${groupOrderItems(billOrderItems).map((item: any) => {
   </div>
   <div style="display: flex; justify-content: space-between;">
     <span>TABLE:</span>
-    <span>${selectedOrderForBilling.tables?.table_number}${isMasterTable ? ' (M)' : ''}</span>
+    <span>${selectedOrderForBilling.order_type === 'Parcel' || !selectedOrderForBilling.table_id ? 'PARCEL' : `${selectedOrderForBilling.tables?.table_number}${isMasterTable ? ' (M)' : ''}`}</span>
   </div>
   <div style="display: flex; justify-content: space-between;">
     <span>WAITER:</span>
@@ -2367,7 +2373,7 @@ For technical support, contact: support@everycom.com
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          table_id: adminOrderTable?.id,
+          table_id: adminOrderType === 'Parcel' ? null : adminOrderTable?.id ?? null,
           waiter_id: userId,
           customer_name: adminOrderCustomerName || null,
           customer_mobile: adminOrderCustomerMobile || null,
@@ -2423,6 +2429,7 @@ For technical support, contact: support@everycom.com
       playSuccessSound()
       setShowAdminOrderModal(false)
       setAdminOrderTable(null)
+      setAdminOrderType('Normal')
       setAdminOrderCart([])
       setAdminOrderCustomerName('')
       setAdminOrderCustomerMobile('')
@@ -2493,6 +2500,7 @@ For technical support, contact: support@everycom.com
   const handleRepeatOrder = () => {
     playClickSound()
     if (selectedOccupiedTableOrder) {
+      setAdminOrderType('Normal')
       // Convert order items to cart format
       const cartItems = selectedOccupiedTableOrder.order_items.map((item: any) => ({
         dish_id: item.dish_id,
@@ -4180,7 +4188,15 @@ ${(() => {
     playSuccessSound()
   }
 
-  // Real dashboard metrics computed from live orders data
+  const getTableStatus = (table: Table): 'available' | 'occupied' | 'reserved' | 'cleaning' => {
+    const explicitStatus = (table as Table & { status?: string }).status?.toLowerCase()
+    if (explicitStatus === 'cleaning') return 'cleaning'
+    if (table.is_occupied) return 'occupied'
+    if (table.is_prebooked) return 'reserved'
+    return 'available'
+  }
+
+  // Dashboard metrics use the same live orders, payments, kitchen items and tables as their management views.
   const isToday = (dateStr?: string) => {
     if (!dateStr) return false
     const d = new Date(dateStr)
@@ -4189,11 +4205,143 @@ ${(() => {
   }
   const todaysOrders = orders.filter(o => isToday(o.created_at))
   const todayOrderCount = todaysOrders.length
+  const completedPaymentsByOrder = payments
+    .filter(payment => payment.status === 'completed')
+    .reduce((totals, payment) => {
+      totals[payment.order_id] = (totals[payment.order_id] || 0) + (Number(payment.amount) || 0)
+      return totals
+    }, {} as Record<string, number>)
+  const paymentRecordOrderIds = new Set(payments.map(payment => payment.order_id))
   const todayRevenue = todaysOrders
-    .filter(o => ['served', 'completed', 'paid'].includes(o.status))
-    .reduce((sum, o) => sum + (Number(o.total_amount) || 0), 0)
+    .reduce((sum, order) => sum + (Number(order.total_amount) || 0), 0)
+  const pendingPayment = orders.reduce((sum, order) => {
+    if (order.status === 'paid' && !paymentRecordOrderIds.has(order.id)) return sum
+    return sum + Math.max(0, (Number(order.total_amount) || 0) - (completedPaymentsByOrder[order.id] || 0))
+  }, 0)
+  const paidAmount = orders.reduce((sum, order) => {
+    const orderTotal = Number(order.total_amount) || 0
+    const paidFromPayments = Math.min(orderTotal, completedPaymentsByOrder[order.id] || 0)
+    return sum + (order.status === 'paid' && !paymentRecordOrderIds.has(order.id) ? orderTotal : paidFromPayments)
+  }, 0)
+  const totalSales = paidAmount + pendingPayment
+  const occupiedTableCount = tables.filter(table => getTableStatus(table) === 'occupied').length
+  const availableTableCount = tables.filter(table => getTableStatus(table) === 'available').length
+  const kitchenQueueItemCount = orders.reduce((sum, order) => {
+    if (!['pending', 'confirmed', 'preparing', 'ready'].includes(order.status)) return sum
+    return sum + (order.order_items || [])
+      .filter(item => ['pending', 'preparing'].includes(item.status))
+      .reduce((itemSum, item) => itemSum + (Number(item.quantity) || 0), 0)
+  }, 0)
+  const revenuePeriod = (() => {
+    const today = new Date()
+    today.setHours(0, 0, 0, 0)
+    if (revenueRange === 'This Month') {
+      const start = new Date(today.getFullYear(), today.getMonth(), 1)
+      const previousEnd = new Date(start)
+      previousEnd.setDate(previousEnd.getDate() - 1)
+      return { start, previousStart: new Date(previousEnd.getFullYear(), previousEnd.getMonth(), 1), previousEnd, dayCount: today.getDate() }
+    }
+    const dayCount = Number.parseInt(revenueRange, 10)
+    const start = new Date(today)
+    start.setDate(start.getDate() - dayCount + 1)
+    const previousEnd = new Date(start)
+    previousEnd.setDate(previousEnd.getDate() - 1)
+    const previousStart = new Date(previousEnd)
+    previousStart.setDate(previousStart.getDate() - dayCount + 1)
+    return { start, previousStart, previousEnd, dayCount }
+  })()
+  const dateKey = (date: Date) => `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`
+  const revenueChartData = Array.from({ length: revenuePeriod.dayCount }, (_, index) => {
+    const date = new Date(revenuePeriod.start)
+    date.setDate(date.getDate() + index)
+    const revenue = orders
+      .filter(order => dateKey(new Date(order.created_at)) === dateKey(date))
+      .reduce((sum, order) => sum + (Number(order.total_amount) || 0), 0)
+    return { date: date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }), revenue }
+  })
+  const inDateRange = (value: string, start: Date, end: Date) => {
+    const date = new Date(value)
+    date.setHours(0, 0, 0, 0)
+    return date >= start && date <= end
+  }
+  const currentPeriodSales = orders
+    .filter(order => inDateRange(order.created_at, revenuePeriod.start, new Date()))
+    .reduce((sum, order) => sum + (Number(order.total_amount) || 0), 0)
+  const previousPeriodSales = orders
+    .filter(order => inDateRange(order.created_at, revenuePeriod.previousStart, revenuePeriod.previousEnd))
+    .reduce((sum, order) => sum + (Number(order.total_amount) || 0), 0)
+  const revenueChange = previousPeriodSales > 0
+    ? ((currentPeriodSales - previousPeriodSales) / previousPeriodSales) * 100
+    : null
   const onlineOrdersToday = todaysOrders.filter(o => ['Parcel', 'Takeaway'].includes(o.order_type || '') || !o.table_id).length
   const offlineOrdersToday = todaysOrders.filter(o => o.table_id && !['Parcel', 'Takeaway'].includes(o.order_type || '')).length
+  const recentOrders = [...orders]
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+    .slice(0, 5)
+  const getOrderPaymentStatus = (order: Order) => {
+    const orderPayments = payments.filter(payment => payment.order_id === order.id)
+    const completedAmount = orderPayments
+      .filter(payment => payment.status === 'completed')
+      .reduce((sum, payment) => sum + (Number(payment.amount) || 0), 0)
+    const orderTotal = Number(order.total_amount) || 0
+    if ((order.status === 'paid' && orderPayments.length === 0) || (order.status === 'paid' && orderTotal === 0) || (orderTotal > 0 && completedAmount >= orderTotal)) return 'Paid'
+    if (completedAmount > 0) return 'Partially Paid'
+    if (orderPayments.some(payment => payment.status === 'refunded')) return 'Refunded'
+    if (orderPayments.some(payment => payment.status === 'pending')) return 'Pending'
+    return 'Unpaid'
+  }
+
+  const filteredAdminOrderDishes = dishes.filter(dish => {
+    const q = posDishSearchQuery.trim().toLowerCase()
+    return dish.is_available &&
+      (adminOrderCategory === 'all' || dish.category === adminOrderCategory) &&
+      (adminOrderFoodType === 'all' || dish.food_type === adminOrderFoodType) &&
+      (!q || `${dish.name} ${dish.category}`.toLowerCase().includes(q))
+  })
+
+  const filteredDashboardOrders = orders.filter(order => {
+    const statusMatches = statusFilter === 'all'
+      || (statusFilter === 'completed' ? order.status === 'completed' || order.status === 'paid' : order.status === statusFilter)
+    if (!statusMatches) return false
+
+    const q = searchQuery.trim().toLowerCase()
+    if (!q) return true
+    return formatOrderId(order.id).toLowerCase().includes(q) ||
+      order.id.toLowerCase().includes(q) ||
+      (order.customer_name || '').toLowerCase().includes(q) ||
+      String(order.tables?.table_number ?? '').toLowerCase().includes(q)
+  })
+
+  const filteredMenuDishes = dishes.filter(dish => {
+    const q = menuSearchQuery.trim().toLowerCase()
+    return !q || `${dish.name} ${dish.category}`.toLowerCase().includes(q)
+  })
+
+  const filteredOffers = offers.filter(offer => {
+    const q = offersSearchQuery.trim().toLowerCase()
+    if (!q) return true
+    const searchableOffer = offer as Offer & { coupon_code?: string; code?: string; coupon?: string; discount_type?: string }
+    const discountType = searchableOffer.discount_type || (offer.is_promotional ? 'promotional percentage' : 'standard percentage')
+    const couponCode = searchableOffer.coupon_code || searchableOffer.code || searchableOffer.coupon || ''
+    return `${offer.title} ${couponCode} ${discountType} ${offer.discount_percent}% percent off ${offer.is_promotional ? 'promotional' : 'standard'}`
+      .toLowerCase()
+      .includes(q)
+  })
+
+  const filteredDashboardTables = tables.filter(table => {
+    const tableStatus = getTableStatus(table)
+    const q = tablesSearchQuery.trim().toLowerCase()
+    if (!q) return true
+    const namedTable = table as Table & { name?: string; table_name?: string }
+    const tableName = namedTable.table_name || namedTable.name || ''
+    const status = `${tableStatus} ${table.is_prebooked ? 'prebooked' : ''}`
+    return `${table.table_number} ${tableName} ${status} ${table.is_master ? 'master' : 'standard'}`
+      .toLowerCase()
+      .includes(q)
+  })
+  const filteredTableManagement = filteredDashboardTables.filter(table =>
+    tableStatusFilter === 'all' || getTableStatus(table) === tableStatusFilter
+  )
 
   // POS table/order search
   const posFilteredTables = tables.filter(table => {
@@ -4236,17 +4384,21 @@ ${(() => {
 
       <div className="flex-1 lg:ml-72 bg-[#F3F3F3]">
         {/* Top Header Bar */}
-        <header className="fixed top-0 right-0 left-0 lg:left-72 bg-white/95 backdrop-blur-sm shadow-md z-30 px-4 lg:px-8 py-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <img src="/logo.png" alt="Dhole Patil Hotel Logo" className="w-12 h-12 rounded-full object-cover flex-shrink-0" />
-              <div className="flex flex-col">
+        <header className="fixed top-0 right-0 left-0 lg:left-72 bg-white/95 backdrop-blur-sm shadow-md z-30 px-3 sm:px-4 lg:px-8 py-3 sm:py-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+              <img src="/logo.png" alt="Dhole Patil Hotel Logo" className="h-9 w-9 rounded-full object-cover sm:h-12 sm:w-12" />
+              <div className="hidden flex-col sm:flex">
                 <h1 className="text-lg font-bold text-[#6B3E26] leading-tight">Dhole Patil</h1>
                 <p className="text-sm text-gray-600 leading-tight font-semibold">Khanawal</p>
               </div>
             </div>
             
-            <div className="flex items-center gap-3">
+            <div className="flex min-w-0 items-center gap-1 sm:gap-2 xl:gap-3">
+              <DashboardRefreshButton
+                onRefresh={() => { playClickSound(); return fetchData() }}
+                className="p-2 rounded-xl bg-[#F5F5DC] text-[#6B3E26] hover:bg-[#DEB887] transition-colors"
+              />
               {/* Language Selector */}
               <GoogleTranslate variant="white" />
 
@@ -4370,9 +4522,9 @@ ${(() => {
 
         {activeTab === 'overview' && (
           <>
-            <div className="mb-6 animate-fade-in flex justify-between items-center">
+            <div className="mb-6 animate-fade-in flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <h1 className="text-3xl font-bold text-[#6B3E26] pt-5">
+                <h1 className="pt-2 text-2xl font-bold text-[#6B3E26] sm:pt-5 sm:text-3xl">
                   Welcome, {user?.name || 'Admin'}!
                 </h1>
                 <p className="text-gray-600 mt-2 text-sm">
@@ -4382,7 +4534,7 @@ ${(() => {
               </div>
               <button
                 onClick={() => { playClickSound(); fetchData() }}
-                className="flex items-center gap-2 bg-[#6B3E26] text-white px-4 py-2 rounded-xl font-semibold hover:shadow-lg transition-all duration-300 transform hover:scale-105"
+                className="flex items-center gap-2 self-start bg-[#6B3E26] text-white px-4 py-2 rounded-xl font-semibold hover:shadow-lg transition-all duration-300 transform hover:scale-105 sm:self-auto"
               >
                 <RefreshCw className="w-4 h-4" />
                 Refresh
@@ -4390,92 +4542,209 @@ ${(() => {
             </div>
 
             {/* Key Metrics Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-              <div className="bg-white rounded-xl shadow-lg p-6 border-l-4 border-[#6B3E26]">
+            <div className="mb-6 grid grid-cols-1 min-[400px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-6 gap-3">
+              <div className="rounded-xl border border-[#E8E4C9] border-l-4 border-l-[#6B3E26] bg-white p-4 shadow-sm xl:p-5 2xl:p-6">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-sm text-gray-600 font-semibold">Today's Revenue</p>
-                    <p className="text-2xl font-bold text-[#6B3E26]">₹{todayRevenue.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+                    <p className="text-xs text-gray-600 font-semibold">Today's Sales</p>
+                    <p className="text-xl font-bold text-[#6B3E26] xl:text-2xl">₹{todayRevenue.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
                   </div>
-                  <DollarSign className="w-8 h-8 text-[#6B3E26]" />
+                  <DollarSign className="h-6 w-6 shrink-0 text-[#6B3E26]" />
                 </div>
               </div>
-              <div className="bg-white rounded-xl shadow-lg p-6 border-l-4 border-[#9A572D]">
+              <div className="rounded-xl border border-[#E8E4C9] border-l-4 border-l-[#9A572D] bg-white p-4 shadow-sm xl:p-5 2xl:p-6">
                 <div className="flex items-center justify-between">
                   <div>
                     <p className="text-sm text-gray-600 font-semibold">Today's Orders</p>
-                    <p className="text-2xl font-bold text-[#9A572D]">{todayOrderCount}</p>
+                    <p className="text-xl font-bold text-[#9A572D] xl:text-2xl">{todayOrderCount}</p>
                   </div>
-                  <ShoppingCart className="w-8 h-8 text-[#9A572D]" />
+                  <ShoppingCart className="h-6 w-6 shrink-0 text-[#9A572D] xl:h-8 xl:w-8" />
                 </div>
               </div>
-              <div className="bg-white rounded-xl shadow-lg p-6 border-l-4 border-[#D4A574]">
+              <div className="rounded-xl border border-[#E8E4C9] border-l-4 border-l-[#D4A574] bg-white p-4 shadow-sm xl:p-5 2xl:p-6">
                 <div className="flex items-center justify-between">
                   <div>
                     <p className="text-sm text-gray-600 font-semibold">Occupied Tables</p>
-                    <p className="text-2xl font-bold text-[#D4A574]">{tables.filter(t => t.is_occupied).length}/{tables.length}</p>
+                    <p className="text-xl font-bold text-[#D4A574] xl:text-2xl">{occupiedTableCount} / {tables.length}</p>
                   </div>
-                  <Users className="w-8 h-8 text-[#D4A574]" />
+                  <Users className="h-6 w-6 shrink-0 text-[#D4A574] xl:h-8 xl:w-8" />
                 </div>
               </div>
-              <div className="bg-white rounded-xl shadow-lg p-6 border-l-4 border-[#E8B478]">
+              <div className="rounded-xl border border-[#E8E4C9] border-l-4 border-l-[#8B9A5B] bg-white p-4 shadow-sm xl:p-5 2xl:p-6">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-sm text-gray-600 font-semibold">Available Tables</p>
+                    <p className="text-xl font-bold text-[#8B9A5B] xl:text-2xl">{availableTableCount} / {tables.length}</p>
+                  </div>
+                  <CheckCircle className="h-6 w-6 shrink-0 text-[#8B9A5B] xl:h-8 xl:w-8" />
+                </div>
+              </div>
+              <div className="rounded-xl border border-[#E8E4C9] border-l-4 border-l-[#E8B478] bg-white p-4 shadow-sm xl:p-5 2xl:p-6">
                 <div className="flex items-center justify-between">
                   <div>
                     <p className="text-sm text-gray-600 font-semibold">Kitchen Queue</p>
-                    <p className="text-2xl font-bold text-[#E8B478]">{orders.filter(o => o.status === 'pending' || o.status === 'preparing').length}</p>
+                    <p className="text-xl font-bold text-[#E8B478] xl:text-2xl">{kitchenQueueItemCount} items</p>
                   </div>
-                  <ChefHat className="w-8 h-8 text-[#E8B478]" />
+                  <ChefHat className="h-6 w-6 shrink-0 text-[#E8B478] xl:h-8 xl:w-8" />
+                </div>
+              </div>
+              <div className="rounded-xl border border-[#E8E4C9] border-l-4 border-l-[#C97B7B] bg-white p-4 shadow-sm xl:p-5 2xl:p-6">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-sm text-gray-600 font-semibold">Pending Payment</p>
+                    <p className="text-xl font-bold text-[#C97B7B] xl:text-2xl">₹{pendingPayment.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</p>
+                  </div>
+                  <CreditCard className="h-6 w-6 shrink-0 text-[#C97B7B] xl:h-8 xl:w-8" />
                 </div>
               </div>
             </div>
+
+            {/* Payment Summary */}
+            <section className="mb-6 rounded-2xl border border-[#E8E4C9] bg-white p-4 shadow-sm sm:p-5" aria-labelledby="payment-summary-heading">
+              <h3 id="payment-summary-heading" className="mb-3 text-base font-bold text-[#6B3E26]">Payment Summary</h3>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-0">
+                <div className="sm:border-r sm:border-gray-200 sm:px-4 sm:first:pl-0">
+                  <p className="text-xs font-semibold text-gray-500">Total Sales</p>
+                  <p className="mt-1 text-xl font-bold text-[#6B3E26]">&#8377;{totalSales.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</p>
+                </div>
+                <div className="sm:border-r sm:border-gray-200 sm:px-4">
+                  <p className="text-xs font-semibold text-gray-500">Paid Amount</p>
+                  <p className="mt-1 text-xl font-bold text-green-700">&#8377;{paidAmount.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</p>
+                </div>
+                <div className="sm:px-4 sm:last:pr-0">
+                  <p className="text-xs font-semibold text-gray-500">Pending Amount</p>
+                  <p className="mt-1 text-xl font-bold text-[#C97B7B]">&#8377;{pendingPayment.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</p>
+                </div>
+              </div>
+            </section>
 
             {/* Charts Section */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
-              <div className="bg-white rounded-2xl shadow-xl p-6">
-                <h3 className="text-lg font-bold text-gray-900 mb-4">Revenue - Last 14 Days</h3>
-                <div className="h-64 bg-[#F5F5DC] rounded-xl flex items-center justify-center">
-                  <p className="text-gray-600">Chart placeholder</p>
+            <div className="mb-6 grid grid-cols-1 gap-6 xl:grid-cols-2">
+              <div className="rounded-2xl border border-[#E8E4C9] bg-white p-5 shadow-sm sm:p-6">
+                <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div>
+                    <h3 className="text-lg font-bold text-[#6B3E26]">Revenue Overview</h3>
+                    <p className="mt-1 text-xs text-gray-500">
+                      Compared with previous period: {revenueChange === null
+                        ? (currentPeriodSales > 0 ? 'new sales this period' : 'no previous sales')
+                        : `${revenueChange >= 0 ? '+' : ''}${revenueChange.toFixed(1)}%`}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-1 rounded-xl bg-[#F5F5DC] p-1">
+                    {(['7 Days', '14 Days', '30 Days', 'This Month'] as const).map(range => (
+                      <button
+                        key={range}
+                        onClick={() => { playClickSound(); setRevenueRange(range) }}
+                        className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${revenueRange === range ? 'bg-[#6B3E26] text-white' : 'text-[#6B3E26] hover:bg-white'}`}
+                      >
+                        {range}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="h-64 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={revenueChartData} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+                      <CartesianGrid stroke="#E8E4C9" strokeDasharray="3 3" vertical={false} />
+                      <XAxis dataKey="date" tick={{ fill: '#6B7280', fontSize: 11 }} axisLine={{ stroke: '#D4A574' }} tickLine={false} minTickGap={18} />
+                      <YAxis tick={{ fill: '#6B7280', fontSize: 11 }} axisLine={false} tickLine={false} width={54} tickFormatter={(value: number) => `₹${value}`} />
+                      <Tooltip
+                        formatter={(value) => [`₹${Number(value || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`, 'Sales']}
+                        contentStyle={{ borderRadius: 12, borderColor: '#D4A574', backgroundColor: '#FFFCED' }}
+                      />
+                      <Line type="monotone" dataKey="revenue" name="Sales" stroke="#8B4513" strokeWidth={3} dot={{ r: 3, fill: '#8B4513', strokeWidth: 0 }} activeDot={{ r: 5, fill: '#6B3E26' }} />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+                <div className="mt-3 flex flex-wrap justify-between gap-2 border-t border-[#E8E4C9] pt-3 text-xs text-gray-600">
+                  <span>Selected period: <strong className="text-[#6B3E26]">₹{currentPeriodSales.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</strong></span>
+                  <span>Previous: <strong className="text-[#6B3E26]">₹{previousPeriodSales.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</strong></span>
                 </div>
               </div>
-              <div className="bg-white rounded-2xl shadow-xl p-6">
-                <h3 className="text-lg font-bold text-gray-900 mb-4">Food Waste Cost - Last 14 Days</h3>
-                <div className="h-64 bg-[#F5F5DC] rounded-xl flex items-center justify-center">
-                  <p className="text-gray-600">Chart placeholder</p>
+              <div className="rounded-2xl border border-[#E8E4C9] bg-white p-5 shadow-sm sm:p-6">
+                <div className="mb-4">
+                  <h3 className="text-lg font-bold text-[#6B3E26]">Order Status</h3>
+                  <p className="mt-1 text-xs text-gray-500">Select a status to view its orders</p>
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  {([
+                    { label: 'New', status: 'pending', color: '#E8B478', background: '#FFF8E8' },
+                    { label: 'Accepted', status: 'confirmed', color: '#9B8BB5', background: '#F5F2FA' },
+                    { label: 'Preparing', status: 'preparing', color: '#9A572D', background: '#F8F0EA' },
+                    { label: 'Ready', status: 'ready', color: '#D4A574', background: '#FBF5EC' },
+                    { label: 'Served', status: 'served', color: '#8B9A5B', background: '#F3F6EA' },
+                    { label: 'Completed', status: 'completed', color: '#6B3E26', background: '#F5F5DC' },
+                  ] as const).map(({ label, status, color, background }) => {
+                    const count = status === 'completed'
+                      ? orders.filter(order => order.status === 'completed' || order.status === 'paid').length
+                      : orders.filter(order => order.status === status).length
+
+                    return (
+                      <button
+                        key={status}
+                        type="button"
+                        onClick={() => {
+                          playClickSound()
+                          setStatusFilter(status)
+                          setSearchQuery('')
+                          setActiveTab('orders')
+                        }}
+                        aria-label={`View ${count} ${label.toLowerCase()} orders`}
+                        className="rounded-xl border border-[#E8E4C9] p-3 text-left shadow-sm transition hover:border-[#D4A574] hover:shadow-md focus:outline-none focus:ring-2 focus:ring-[#6B3E26]/30"
+                        style={{ backgroundColor: background }}
+                      >
+                        <span className="block text-2xl font-bold" style={{ color }}>{count}</span>
+                        <span className="mt-0.5 block text-xs font-semibold text-[#6B3E26]">{label}</span>
+                      </button>
+                    )
+                  })}
                 </div>
               </div>
             </div>
 
-            {/* Tables Status Cards */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-              <div className="bg-[#F5F5DC] rounded-xl p-4 border-2 border-[#D4A574]">
-                <div className="text-center">
-                  <p className="text-3xl font-bold text-[#D4A574]">{tables.filter(t => !t.is_occupied).length}</p>
-                  <p className="text-sm font-semibold text-[#9A572D]">Available</p>
+            {/* Table Status */}
+            <section className="mb-6 rounded-2xl border border-[#E8E4C9] bg-white p-5 shadow-sm sm:p-6" aria-labelledby="table-status-heading">
+              <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
+                <div>
+                  <h3 id="table-status-heading" className="text-lg font-bold text-[#6B3E26]">Table Status</h3>
+                  <p className="mt-1 text-xs text-gray-500">{tables.length} total tables · select a status to view its tables</p>
                 </div>
               </div>
-              <div className="bg-[#F5F5DC] rounded-xl p-4 border-2 border-[#C97B7B]">
-                <div className="text-center">
-                  <p className="text-3xl font-bold text-[#C97B7B]">{tables.filter(t => t.is_occupied).length}</p>
-                  <p className="text-sm font-semibold text-[#9A572D]">Occupied</p>
-                </div>
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                {([
+                  { label: 'Available', status: 'available', color: '#8B9A5B', background: '#F3F6EA', count: tables.filter(table => getTableStatus(table) === 'available').length },
+                  { label: 'Occupied', status: 'occupied', color: '#C97B7B', background: '#FBEEEE', count: tables.filter(table => getTableStatus(table) === 'occupied').length },
+                  { label: 'Reserved', status: 'reserved', color: '#D4A574', background: '#FBF5EC', count: tables.filter(table => getTableStatus(table) === 'reserved').length },
+                  { label: 'Cleaning', status: 'cleaning', color: '#9B8BB5', background: '#F5F2FA', count: tables.filter(table => getTableStatus(table) === 'cleaning').length },
+                ] as const).map(({ label, status, color, background, count }) => {
+                  const percentage = tables.length ? Math.round((count / tables.length) * 100) : 0
+
+                  return (
+                    <button
+                      key={status}
+                      type="button"
+                      onClick={() => {
+                        playClickSound()
+                        setTableStatusFilter(status)
+                        setTablesSearchQuery('')
+                        setActiveTab('tables')
+                      }}
+                      aria-label={`View ${count} ${label.toLowerCase()} tables`}
+                      className="rounded-xl border border-[#E8E4C9] p-4 text-left shadow-sm transition hover:border-[#D4A574] hover:shadow-md focus:outline-none focus:ring-2 focus:ring-[#6B3E26]/30"
+                      style={{ backgroundColor: background }}
+                    >
+                      <span className="block text-3xl font-bold" style={{ color }}>{count}</span>
+                      <span className="mt-1 block text-sm font-semibold text-[#6B3E26]">{label}</span>
+                      <span className="mt-1 block text-xs text-gray-500">{percentage}% of tables</span>
+                    </button>
+                  )
+                })}
               </div>
-              <div className="bg-[#F5F5DC] rounded-xl p-4 border-2 border-[#E8B478]">
-                <div className="text-center">
-                  <p className="text-3xl font-bold text-[#E8B478]">0</p>
-                  <p className="text-sm font-semibold text-[#9A572D]">Reserved</p>
-                </div>
-              </div>
-              <div className="bg-[#F5F5DC] rounded-xl p-4 border-2 border-[#9B8BB5]">
-                <div className="text-center">
-                  <p className="text-3xl font-bold text-[#9B8BB5]">0</p>
-                  <p className="text-sm font-semibold text-[#9A572D]">Cleaning</p>
-                </div>
-              </div>
-            </div>
+            </section>
 
             {/* Kitchen Queue Status */}
-            <div className="bg-white rounded-2xl shadow-xl p-6 mb-6">
-              <h3 className="text-lg font-bold text-gray-900 mb-4">Kitchen Queue Status</h3>
+            <div className="mb-6 rounded-2xl border border-[#E8E4C9] bg-white p-4 shadow-sm sm:p-6">
+              <h3 className="mb-4 text-lg font-bold text-gray-900">Kitchen Queue Status</h3>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                 <div className="bg-[#F5F5DC] rounded-xl p-4 border-2 border-[#E8B478]">
                   <div className="text-center">
@@ -4485,7 +4754,7 @@ ${(() => {
                 </div>
                 <div className="bg-[#F5F5DC] rounded-xl p-4 border-2 border-[#9B8BB5]">
                   <div className="text-center">
-                    <p className="text-3xl font-bold text-[#9B8BB5]">{orders.filter(o => o.status === 'preparing').length}</p>
+                    <p className="text-3xl font-bold text-[#9B8BB5]">{orders.filter(o => o.status === 'confirmed').length}</p>
                     <p className="text-sm font-semibold text-[#9A572D]">Accepted</p>
                   </div>
                 </div>
@@ -4504,23 +4773,116 @@ ${(() => {
               </div>
             </div>
 
-            {/* Recent Transactions */}
-            <div className="bg-white rounded-2xl shadow-xl p-6 mb-6">
-              <h3 className="text-lg font-bold text-gray-900 mb-4">Recent Transactions</h3>
-              <div className="space-y-3">
-                {orders.slice(0, 5).map((order) => (
-                  <div key={order.id} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
-                    <div>
-                      <p className="font-semibold text-gray-900">{formatOrderId(order.id)}</p>
-                      <p className="text-sm text-gray-600">
-                        Table {order.tables?.table_number || '-'}
-                        {order.customer_name ? ` • ${order.customer_name}` : ''}
-                        {order.customer_mobile ? ` • ${order.customer_mobile}` : ''}
-                      </p>
-                    </div>
-                    <p className="font-bold text-[#6B3E26]">₹{order.total_amount.toFixed(2)}</p>
-                  </div>
-                ))}
+            {/* Recent Orders */}
+            <div className="mb-6 rounded-2xl border border-[#E8E4C9] bg-white p-4 shadow-sm sm:p-6">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-lg font-bold text-gray-900">Recent Orders</h3>
+                  <p className="mt-1 text-sm text-gray-500">Latest 5 orders</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    playClickSound()
+                    setStatusFilter('all')
+                    setSearchQuery('')
+                    setActiveTab('orders')
+                  }}
+                  className="rounded-lg border border-[#6B3E26] px-3 py-2 text-sm font-semibold text-[#6B3E26] transition hover:bg-[#F5F5DC]"
+                >
+                  View All Orders
+                </button>
+              </div>
+              <div className="space-y-3 xl:hidden">
+                {recentOrders.length === 0 ? (
+                  <p className="py-8 text-center text-sm text-gray-500">No orders yet.</p>
+                ) : recentOrders.map(order => {
+                  const paymentStatus = getOrderPaymentStatus(order)
+                  return (
+                    <article key={order.id} className="rounded-xl border border-gray-200 bg-gray-50 p-3 shadow-sm">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="font-semibold text-gray-900">{formatOrderId(order.id)}</p>
+                          <p className="mt-1 text-xs text-gray-600">{order.order_type === 'Parcel' || !order.table_id ? 'Parcel' : 'Table ' + (order.tables?.table_number || '-')}</p>
+                          <p className="mt-1 text-xs text-gray-600">Waiter: {order.users?.name || 'Unknown'}</p>
+                        </div>
+                        <p className="shrink-0 font-bold text-[#6B3E26]">&#8377;{Number(order.total_amount || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}</p>
+                      </div>
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
+                        <span className="rounded-full bg-[#F5F5DC] px-2.5 py-1 text-xs font-semibold capitalize text-[#6B3E26]">{order.status}</span>
+                        <span className={'rounded-full px-2.5 py-1 text-xs font-semibold ' + (paymentStatus === 'Paid' ? 'bg-green-100 text-green-800' : paymentStatus === 'Refunded' ? 'bg-purple-100 text-purple-800' : ['Pending', 'Partially Paid'].includes(paymentStatus) ? 'bg-amber-100 text-amber-800' : 'bg-gray-100 text-gray-700')}>
+                          {paymentStatus}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playClickSound()
+                          setStatusFilter('all')
+                          setSearchQuery(formatOrderId(order.id))
+                          setActiveTab('orders')
+                        }}
+                        className="mt-3 w-full rounded-lg bg-[#6B3E26] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#9A572D]"
+                      >
+                        View Order
+                      </button>
+                    </article>
+                  )
+                })}
+              </div>
+              <div className="hidden overflow-x-auto xl:block">
+                <table className="w-full min-w-[850px] text-left">
+                  <thead>
+                    <tr className="border-b border-gray-200 text-xs uppercase tracking-wide text-gray-500">
+                      <th className="px-3 py-3 font-semibold">Order ID</th>
+                      <th className="px-3 py-3 font-semibold">Table</th>
+                      <th className="px-3 py-3 font-semibold">Waiter</th>
+                      <th className="px-3 py-3 font-semibold">Amount</th>
+                      <th className="px-3 py-3 font-semibold">Order Status</th>
+                      <th className="px-3 py-3 font-semibold">Payment Status</th>
+                      <th className="px-3 py-3 text-right font-semibold">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {recentOrders.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="px-3 py-8 text-center text-sm text-gray-500">No orders yet.</td>
+                      </tr>
+                    ) : recentOrders.map(order => {
+                        const paymentStatus = getOrderPaymentStatus(order)
+                        return (
+                          <tr key={order.id} className="text-sm text-gray-700">
+                            <td className="whitespace-nowrap px-3 py-3 font-semibold text-gray-900">{formatOrderId(order.id)}</td>
+                            <td className="whitespace-nowrap px-3 py-3">{order.order_type === 'Parcel' || !order.table_id ? 'Parcel' : 'Table ' + (order.tables?.table_number || '-')}</td>
+                            <td className="whitespace-nowrap px-3 py-3">{order.users?.name || 'Unknown'}</td>
+                            <td className="whitespace-nowrap px-3 py-3 font-semibold text-[#6B3E26]">&#8377;{Number(order.total_amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                            <td className="whitespace-nowrap px-3 py-3">
+                              <span className="rounded-full bg-[#F5F5DC] px-2.5 py-1 text-xs font-semibold capitalize text-[#6B3E26]">{order.status}</span>
+                            </td>
+                            <td className="whitespace-nowrap px-3 py-3">
+                              <span className={'rounded-full px-2.5 py-1 text-xs font-semibold ' + (paymentStatus === 'Paid' ? 'bg-green-100 text-green-800' : paymentStatus === 'Refunded' ? 'bg-purple-100 text-purple-800' : ['Pending', 'Partially Paid'].includes(paymentStatus) ? 'bg-amber-100 text-amber-800' : 'bg-gray-100 text-gray-700')}>
+                                {paymentStatus}
+                              </span>
+                            </td>
+                            <td className="whitespace-nowrap px-3 py-3 text-right">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  playClickSound()
+                                  setStatusFilter('all')
+                                  setSearchQuery(formatOrderId(order.id))
+                                  setActiveTab('orders')
+                                }}
+                                className="rounded-lg bg-[#6B3E26] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#9A572D]"
+                              >
+                                View
+                              </button>
+                            </td>
+                          </tr>
+                        )
+                      })}
+                  </tbody>
+                </table>
               </div>
             </div>
 
@@ -4572,6 +4934,7 @@ ${(() => {
                         <button
                           onClick={() => {
                             playClickSound()
+                            setAdminOrderType('Normal')
                             setAdminOrderTable(selectedTableForOverview)
                             setAdminOrderCart([])
                             setAdminOrderCustomerName('')
@@ -4656,7 +5019,7 @@ ${(() => {
         )}
 
         {/* Admin Order Modal - Global */}
-        {showAdminOrderModal && adminOrderTable && (
+        {showAdminOrderModal && (adminOrderTable || adminOrderType === 'Parcel') && (
               <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
                 <div className="bg-white rounded-2xl shadow-2xl max-w-6xl w-full max-h-[90vh] overflow-y-auto animate-fade-in">
                   {adminOrderStep === 'dishes' && (
@@ -4666,9 +5029,9 @@ ${(() => {
                         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
                           <div>
                             <h2 className="text-xl sm:text-2xl font-bold text-gray-900 mb-1">
-                              Table {adminOrderTable.table_number}
+                              {adminOrderType === 'Parcel' ? 'Parcel Order' : `Table ${adminOrderTable?.table_number}`}
                             </h2>
-                            <p className="text-xs sm:text-sm text-gray-900">{adminOrderTable.capacity} seats</p>
+                            <p className="text-xs sm:text-sm text-gray-900">{adminOrderTable ? `${adminOrderTable.capacity} seats` : 'Takeaway order'}</p>
                           </div>
                           <div className="flex gap-2">
                             <button
@@ -5127,7 +5490,7 @@ ${(() => {
               <div className="bg-white rounded-xl shadow-lg p-6 border-l-4 border-[#6B3E26]">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-sm text-gray-600 font-semibold">Today's Revenue</p>
+                  <p className="text-sm text-gray-600 font-semibold">Today's Sales</p>
                     <p className="text-2xl font-bold text-[#6B3E26]">₹{todayRevenue.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
                   </div>
                   <DollarSign className="w-8 h-8 text-[#6B3E26]" />
@@ -5146,7 +5509,7 @@ ${(() => {
                 <div className="flex items-center justify-between">
                   <div>
                     <p className="text-sm text-gray-600 font-semibold">Occupied Tables</p>
-                    <p className="text-2xl font-bold text-[#D4A574]">{tables.filter(t => t.is_occupied).length}/{tables.length}</p>
+                    <p className="text-2xl font-bold text-[#D4A574]">{occupiedTableCount}/{tables.length}</p>
                   </div>
                   <Users className="w-8 h-8 text-[#D4A574]" />
                 </div>
@@ -5155,7 +5518,7 @@ ${(() => {
                 <div className="flex items-center justify-between">
                   <div>
                     <p className="text-sm text-gray-600 font-semibold">Kitchen Queue</p>
-                    <p className="text-2xl font-bold text-[#E8B478]">{orders.filter(o => o.status === 'pending' || o.status === 'preparing').length}</p>
+                    <p className="text-2xl font-bold text-[#E8B478]">{kitchenQueueItemCount} items</p>
                   </div>
                   <ChefHat className="w-8 h-8 text-[#E8B478]" />
                 </div>
@@ -5202,11 +5565,30 @@ ${(() => {
 
             {/* Tables Grid */}
             <div className="bg-white rounded-2xl shadow-xl overflow-hidden mb-6">
-              <div className="p-6 border-b border-gray-200 flex justify-between items-center">
+              <div className="p-6 border-b border-gray-200 flex flex-wrap justify-between items-center gap-3">
                 <h3 className="text-xl font-bold text-gray-900">Tables Status</h3>
-                {posSearchQuery && (
-                  <span className="text-sm text-gray-500">{posFilteredTables.length} of {tables.length} tables</span>
-                )}
+                <div className="flex items-center gap-3">
+                  {posSearchQuery && (
+                    <span className="text-sm text-gray-500">{posFilteredTables.length} of {tables.length} tables</span>
+                  )}
+                  <button
+                    onClick={() => {
+                      playClickSound()
+                      setAdminOrderType('Parcel')
+                      setAdminOrderTable(null)
+                      setAdminOrderCart([])
+                      setAdminOrderCustomerName('')
+                      setAdminOrderCustomerMobile('')
+                      setAdminRepeatSourceOrder(null)
+                      setAdminOrderStep('dishes')
+                      setAdminSelectedDishTypes({})
+                      setShowAdminOrderModal(true)
+                    }}
+                    className="rounded-xl bg-[#6B3E26] px-4 py-2 font-semibold text-white hover:bg-[#9A572D]"
+                  >
+                    + Parcel Order
+                  </button>
+                </div>
               </div>
               <div className="p-6">
                 {posFilteredTables.length === 0 ? (
@@ -5288,7 +5670,23 @@ ${(() => {
 
         {activeTab === 'orders' && (
           <>
-            <h2 className="text-2xl font-bold text-gray-900 mb-6">Orders Management</h2>
+            <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="text-2xl font-bold text-gray-900">
+                  {statusFilter === 'all' ? 'Orders Management' : `${statusFilter === 'pending' ? 'New' : statusFilter === 'confirmed' ? 'Accepted' : statusFilter === 'completed' ? 'Completed' : statusFilter.charAt(0).toUpperCase() + statusFilter.slice(1)} Orders`}
+                </h2>
+                {statusFilter !== 'all' && (
+                  <button
+                    type="button"
+                    onClick={() => setStatusFilter('all')}
+                    className="mt-1 text-sm font-semibold text-[#6B3E26] underline underline-offset-2"
+                  >
+                    Show all orders
+                  </button>
+                )}
+              </div>
+              <AdminSearchField value={searchQuery} onChange={setSearchQuery} placeholder="Search orders..." />
+            </div>
             <div className="bg-white/95 backdrop-blur-sm rounded-2xl shadow-xl overflow-hidden animate-fade-in">
               <div className="p-6 border-b border-gray-200 bg-[#F5F5DC] flex justify-between items-center">
                 <h3 className="text-xl font-bold text-gray-900">All Orders</h3>
@@ -5328,7 +5726,7 @@ ${(() => {
                         }}
                       >
                         <td className="px-6 py-4 whitespace-nowrap text-sm font-semibold text-gray-900">
-                          {order.tables?.is_master ? `Table ${order.tables?.table_number || '-'} (M)` : `Table ${order.tables?.table_number || '-'}`}
+                          {order.order_type === 'Parcel' || !order.table_id ? 'Parcel' : order.tables?.is_master ? `Table ${order.tables?.table_number || '-'} (M)` : `Table ${order.tables?.table_number || '-'}`}
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap text-sm font-semibold text-gray-900">{formatOrderId(order.id)}</td>
                         <td className="hidden md:table-cell px-6 py-4 whitespace-nowrap text-sm text-gray-900">
@@ -5850,9 +6248,21 @@ ${(() => {
           <>
             <h2 className="text-2xl font-bold text-gray-900 mb-6">Table Management</h2>
             <div className="bg-white/95 backdrop-blur-sm rounded-2xl shadow-xl overflow-hidden animate-fade-in">
-              <div className="p-6 border-b border-gray-200 bg-[#F5F5DC] flex justify-between items-center">
-                <h3 className="text-xl font-bold text-gray-900">Tables</h3>
-                <div className="flex gap-3">
+              <div className="p-6 border-b border-gray-200 bg-[#F5F5DC] flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h3 className="text-xl font-bold text-gray-900">{tableStatusFilter === 'all' ? 'Tables' : `${tableStatusFilter.charAt(0).toUpperCase() + tableStatusFilter.slice(1)} Tables`}</h3>
+                  {tableStatusFilter !== 'all' && (
+                    <button
+                      type="button"
+                      onClick={() => setTableStatusFilter('all')}
+                      className="mt-1 text-sm font-semibold text-[#6B3E26] underline underline-offset-2"
+                    >
+                      Show all tables
+                    </button>
+                  )}
+                </div>
+                <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center">
+                  <AdminSearchField value={tablesSearchQuery} onChange={setTablesSearchQuery} placeholder="Search tables..." />
                   <button
                     onClick={() => { playClickSound(); setShowMasterTableModal(true) }}
                     className="flex items-center bg-[#9A572D] text-white px-4 py-2 rounded-xl font-semibold hover:shadow-lg transition-all duration-300 transform hover:scale-105"
@@ -5882,7 +6292,13 @@ ${(() => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-200">
-                    {tables.map((table) => (
+                    {filteredTableManagement.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="px-6 py-10 text-center text-sm text-gray-500">
+                          {tableStatusFilter !== 'all' ? `No ${tableStatusFilter} tables found.` : tablesSearchQuery.trim() ? `No tables match "${tablesSearchQuery}".` : 'No tables available.'}
+                        </td>
+                      </tr>
+                    ) : filteredTableManagement.map((table) => (
                       <React.Fragment key={table.id}>
                         <tr 
                           className="hover:bg-amber-50 transition-colors cursor-pointer md:cursor-default"
@@ -5896,9 +6312,9 @@ ${(() => {
                           <td className="hidden md:table-cell px-6 py-4 whitespace-nowrap text-sm text-gray-900">{table.capacity} seats</td>
                           <td className="hidden md:table-cell px-6 py-4 whitespace-nowrap">
                             <span className={`px-3 py-1 rounded-full text-xs font-bold ${
-                              table.is_occupied ? 'bg-red-100 text-red-800' : 'bg-[#F5F5DC] text-[#9A572D]'
+                              getTableStatus(table) === 'occupied' ? 'bg-red-100 text-red-800' : getTableStatus(table) === 'reserved' ? 'bg-orange-100 text-orange-800' : getTableStatus(table) === 'cleaning' ? 'bg-purple-100 text-purple-800' : 'bg-[#F5F5DC] text-[#9A572D]'
                             }`}>
-                              {table.is_occupied ? 'Occupied' : 'Available'}
+                              {getTableStatus(table).charAt(0).toUpperCase() + getTableStatus(table).slice(1)}
                             </span>
                           </td>
                           <td className="hidden md:table-cell px-6 py-4 whitespace-nowrap">
@@ -6003,9 +6419,9 @@ ${(() => {
                                 <div className="flex justify-between items-center">
                                   <span className="text-gray-600">Status:</span>
                                   <span className={`px-3 py-1 rounded-full text-xs font-bold ${
-                                    table.is_occupied ? 'bg-red-100 text-red-800' : 'bg-[#F5F5DC] text-[#9A572D]'
+                                    getTableStatus(table) === 'occupied' ? 'bg-red-100 text-red-800' : getTableStatus(table) === 'reserved' ? 'bg-orange-100 text-orange-800' : getTableStatus(table) === 'cleaning' ? 'bg-purple-100 text-purple-800' : 'bg-[#F5F5DC] text-[#9A572D]'
                                   }`}>
-                                    {table.is_occupied ? 'Occupied' : 'Available'}
+                                    {getTableStatus(table).charAt(0).toUpperCase() + getTableStatus(table).slice(1)}
                                   </span>
                                 </div>
                                 <div className="flex justify-between items-center">
@@ -9939,7 +10355,7 @@ ${(() => {
                 <div className="flex justify-between items-center mb-3">
                   <div>
                     <p className="font-bold text-gray-900">Bill No</p>
-                    <p className="text-sm text-gray-600">Table: {viewingBill.tables?.table_number}</p>
+                    <p className="text-sm text-gray-600">Table: {viewingBill.order_type === 'Parcel' || !viewingBill.table_id ? 'PARCEL' : viewingBill.tables?.table_number}</p>
                   </div>
                   <div className="text-right">
                     <p className="font-bold text-gray-900">{formatOrderId(viewingBill.id)}</p>
@@ -10760,7 +11176,7 @@ ${(() => {
                 </div>
                 <div className="flex justify-between text-sm text-black mt-1 font-bold">
                   <span>Time: {new Date(selectedOrderForBilling.created_at).toLocaleTimeString()}</span>
-                  <span>Table: {selectedOrderForBilling.tables?.table_number}</span>
+                  <span>Table: {selectedOrderForBilling.order_type === 'Parcel' || !selectedOrderForBilling.table_id ? 'PARCEL' : selectedOrderForBilling.tables?.table_number}</span>
                 </div>
                 <div className="flex justify-between text-sm text-black mt-1 font-bold">
                   <span>Waiter: {selectedOrderForBilling.users?.name}</span>
