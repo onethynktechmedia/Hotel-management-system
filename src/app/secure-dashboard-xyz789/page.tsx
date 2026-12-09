@@ -10,6 +10,7 @@ import Reports from '@/components/Reports'
 import { WebUSBPrinter, printSilently } from '@/lib/webusb-printer'
 import { playClickSound, playNotificationSound, playSuccessSound, playErrorSound } from '@/lib/sound-effects'
 import GoogleTranslate from '@/components/GoogleTranslate'
+import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 
 // Utility function to format order ID as DPK-XXX
 const formatOrderId = (orderId: string) => {
@@ -19,6 +20,41 @@ const formatOrderId = (orderId: string) => {
   }, 0)
   const orderNumber = (hash % 999) + 1
   return `DPK-${String(orderNumber).padStart(3, '0')}`
+}
+
+function AdminSearchField({
+  value,
+  onChange,
+  placeholder,
+  compact = false,
+}: {
+  value: string
+  onChange: (value: string) => void
+  placeholder: string
+  compact?: boolean
+}) {
+  return (
+    <div className={`relative w-full ${compact ? 'sm:w-64' : 'sm:max-w-sm sm:min-w-[15rem]'}`}>
+      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B3E26]" />
+      <input
+        type="text"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder={placeholder}
+        className="box-border h-10 w-full rounded-xl border border-gray-200 bg-white py-0 pl-10 pr-10 text-sm leading-5 text-gray-900 shadow-sm placeholder:text-gray-400 transition focus:border-[#6B3E26] focus:outline-none focus:ring-2 focus:ring-[#6B3E26]/20"
+      />
+      {value && (
+        <button
+          type="button"
+          onClick={() => onChange('')}
+          aria-label={`Clear ${placeholder.toLowerCase()}`}
+          className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-[#6B3E26] transition hover:bg-[#F5F5DC]"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      )}
+    </div>
+  )
 }
 
 // Get food type icon
@@ -141,6 +177,7 @@ export default function AdminDashboard() {
   const [expandedTableId, setExpandedTableId] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<string>('all')
+  const [revenueRange, setRevenueRange] = useState<'7 Days' | '14 Days' | '30 Days' | 'This Month'>('14 Days')
   const [currentDateTime, setCurrentDateTime] = useState(new Date())
   const [showProfileMenu, setShowProfileMenu] = useState(false)
   const [cartAnimation, setCartAnimation] = useState(false)
@@ -4395,10 +4432,14 @@ ${(() => {
             </div>
             
             <div className="flex min-w-0 items-center gap-1 sm:gap-2 xl:gap-3">
-              <DashboardRefreshButton
-                onRefresh={() => { playClickSound(); return fetchData() }}
-                className="p-2 rounded-xl bg-[#F5F5DC] text-[#6B3E26] hover:bg-[#DEB887] transition-colors"
-              />
+              <button
+                type="button"
+                onClick={() => { playClickSound(); fetchData() }}
+                aria-label="Refresh dashboard"
+                className="rounded-xl bg-[#F5F5DC] p-2 text-[#6B3E26] transition-colors hover:bg-[#DEB887]"
+              >
+                <RefreshCw className="h-4 w-4" />
+              </button>
               {/* Language Selector */}
               <GoogleTranslate variant="white" />
 
@@ -5579,7 +5620,6 @@ ${(() => {
                       setAdminOrderCart([])
                       setAdminOrderCustomerName('')
                       setAdminOrderCustomerMobile('')
-                      setAdminRepeatSourceOrder(null)
                       setAdminOrderStep('dishes')
                       setAdminSelectedDishTypes({})
                       setShowAdminOrderModal(true)
