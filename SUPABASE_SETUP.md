@@ -42,7 +42,15 @@ NEXT_PUBLIC_SUPABASE_URL=https://qthtkmlvoarafrxyjdpe.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InF0aHRrbWx2b2FyYWZyeHlqZHBlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODg2NjY2MTcsImV4cCI6MjEwNDI0MjYxN30.VagDFieZVq2Ni5ofDBXENH0KC34SD744hjbqIGD1IvE
 ```
 
-## Step 3: Restart the Development Server
+## Step 3: Enable Accounting Reports
+
+Run `add-accounting-fields.sql` in the Supabase SQL Editor. It adds invoice GST snapshots, payment references/statuses, receipt attachments, and an idempotency key for payments. New paid invoices save the configured inclusive GST rate; old invoices are deliberately not backfilled because their historic tax rate was not stored.
+
+## Step 4: Enable Customer Recognition and Preferences
+
+Run `add-customer-intelligence.sql` in the Supabase SQL Editor. It adds customer-confirmed preference storage and configurable visit/spending category rules. The waiter portal builds visits, spending, favorites, and order history from paid/completed orders only.
+
+## Step 5: Restart the Development Server
 
 ```bash
 # Kill existing server
@@ -52,7 +60,7 @@ pkill -f "next dev"
 npm run dev
 ```
 
-## Step 4: Test the API
+## Step 6: Test the API
 
 ### Option A: Using curl (Linux/Mac)
 
@@ -92,7 +100,7 @@ Open in browser:
 http://localhost:3000/api/dishes
 ```
 
-## Step 5: Test the Menu Page
+## Step 7: Test the Menu Page
 
 Open in browser:
 ```

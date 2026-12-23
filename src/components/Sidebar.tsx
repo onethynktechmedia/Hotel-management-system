@@ -13,7 +13,6 @@ import {
   LogOut,
   Menu as MenuIcon,
   X,
-  Calendar,
   BarChart3,
   PieChart,
   CreditCard,
@@ -46,9 +45,6 @@ export default function Sidebar({ activeTab, setActiveTab, user, overviewSubTab 
     { id: 'reports', label: 'Reports', icon: BarChart3 },
     { id: 'offline-billing', label: 'Offline Billing', icon: Receipt },
     { id: 'online-orders', label: 'Online Orders', icon: Receipt },
-    { id: 'reservations', label: 'Reservations', icon: Calendar },
-    { id: 'rooms', label: 'Rooms', icon: LayoutDashboard },
-    { id: 'bookings', label: 'Bookings', icon: Calendar },
     { id: 'kitchen', label: 'Kitchen Display', icon: UtensilsCrossed },
     { id: 'customers', label: 'Customers', icon: Users },
     { id: 'inventory', label: 'Inventory', icon: BarChart3 },
@@ -57,7 +53,7 @@ export default function Sidebar({ activeTab, setActiveTab, user, overviewSubTab 
     { id: 'accounting', label: 'Accounting', icon: Receipt },
     { id: 'marketing', label: 'Marketing', icon: BarChart3 },
     { id: 'operations', label: 'Operations', icon: BarChart3 },
-    { id: 'attendance', label: 'Attendance', icon: Users },
+    { id: 'attendance', label: 'Waiter Attendance', icon: Users },
     { id: 'settings', label: 'Settings', icon: SettingsIcon },
   ]
 

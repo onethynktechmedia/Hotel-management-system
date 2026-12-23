@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { User, Lock, Wifi, WifiOff, ArrowRight } from 'lucide-react'
 import { playClickSound, playSuccessSound, playErrorSound } from '@/lib/sound-effects'
+import { startAuthSession } from '@/lib/session'
 
 export default function OfflineLoginPage() {
   const router = useRouter()
@@ -76,6 +77,11 @@ export default function OfflineLoginPage() {
 
       // Store user in localStorage for offline mode
       localStorage.setItem('offline_user', JSON.stringify(user))
+      startAuthSession({
+        id: `offline-${user.role}`,
+        role: user.role,
+        name: user.name
+      })
       
       playSuccessSound()
       

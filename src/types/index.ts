@@ -48,6 +48,11 @@ export interface Order {
   order_description?: string
   order_type?: 'Normal' | 'Repeat' | 'Extra' | 'Parcel' | 'Takeaway'
   payment_type?: 'cash' | 'upi' | 'card'
+  gst_rate?: number | null
+  taxable_amount?: number | null
+  cgst_amount?: number | null
+  sgst_amount?: number | null
+  igst_amount?: number | null
   is_prebooked?: boolean
   prebooked_time?: string
   is_printed?: boolean
@@ -87,7 +92,10 @@ export interface Payment {
   order_id: string
   amount: number
   payment_method: 'cash' | 'card' | 'upi'
-  status: 'pending' | 'completed' | 'refunded'
+  status: 'pending' | 'completed' | 'failed' | 'refunded'
+  provider?: string | null
+  reference_id?: string | null
+  transaction_id?: string | null
   created_at: string
 }
 

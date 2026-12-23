@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS settings (
   phone TEXT,
   email TEXT,
   gstin TEXT,
+  customer_category_rules JSONB NOT NULL DEFAULT '{"regular_visits":5,"vip_visits":10,"vip_spending":5000}'::jsonb,
   created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
   updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
@@ -63,6 +64,7 @@ CREATE TABLE IF NOT EXISTS customers (
   mobile TEXT,
   email TEXT,
   address TEXT,
+  preferences JSONB NOT NULL DEFAULT '{}'::jsonb,
   created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
   updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );

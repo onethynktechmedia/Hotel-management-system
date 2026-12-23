@@ -1,4 +1,4 @@
-export const dynamic = 'force-dynamic'
+export const revalidate = 60
 
 import { NextRequest, NextResponse } from 'next/server'
 import supabase from '@/lib/db'
@@ -9,10 +9,22 @@ export async function GET() {
       .from('dishes')
       .select('*')
       .order('name')
-    
-    if (error) throw error
+
+    if (error) {
+      // Keep the details in the server log so database/schema failures can be
+      // diagnosed without returning internal Supabase metadata to the client.
+      console.error('Failed to fetch dishes from Supabase:', {
+        code: error.code,
+        message: error.message,
+        details: error.details,
+        hint: error.hint,
+      })
+      return NextResponse.json({ error: 'Failed to fetch dishes' }, { status: 500 })
+    }
+
     return NextResponse.json(dishes || [])
   } catch (error) {
+    console.error('Unexpected error while fetching dishes:', error)
     return NextResponse.json({ error: 'Failed to fetch dishes' }, { status: 500 })
   }
 }

@@ -7,6 +7,7 @@ import { localStorageDB, LocalOrder, LocalDish, LocalTable, LocalUser, LocalOrde
 import { printWithFallback, WebUSBPrinter } from '@/lib/webusb-printer'
 import { playClickSound, playSuccessSound, playErrorSound, playPrintSound, playNotificationSound } from '@/lib/sound-effects'
 import Sidebar from '@/components/Sidebar'
+import DashboardRefreshButton from '@/components/DashboardRefreshButton'
 
 const formatOrderId = (orderId: string) => {
   const hash = orderId.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0)
@@ -515,6 +516,10 @@ Visit Us Again<br>
               </h2>
             </div>
             <div className="flex items-center gap-4">
+              <DashboardRefreshButton
+                onRefresh={() => { playClickSound(); loadOfflineData() }}
+                className="p-2 rounded-full bg-[#F5F5DC] text-[#5D3A1A] hover:bg-[#DEB887] transition-colors"
+              />
               {/* Switch to Online Mode Button */}
               <button
                 onClick={handleSwitchToOnline}

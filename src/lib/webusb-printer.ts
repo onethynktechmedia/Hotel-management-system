@@ -60,14 +60,13 @@ export class WebUSBPrinter {
     }
   }
 
-  async print(content: string): Promise<void> {
+  async print(content: string | Uint8Array): Promise<void> {
     if (!this.device) {
       throw new Error('Printer not connected')
     }
 
     try {
-      const encoder = new TextEncoder()
-      const data = encoder.encode(content)
+      const data = typeof content === 'string' ? new TextEncoder().encode(content) : content
 
       // Send data to printer
       await this.device.transferOut(1, data)
@@ -133,7 +132,7 @@ export function generateKOTESCPOS(order: any, items: any[], dishes: any[], table
 
   // Table number
   escpos += '\x1D\x21\x11' // Double height, double width
-  escpos += `TABLE ${table?.table_number || 'N/A'}\n`
+  escpos += `${order.order_type === 'Parcel' || !order.table_id ? 'PARCEL ORDER' : `TABLE ${table?.table_number || 'N/A'}`}\n`
   escpos += '\x1D\x21\x00' // Normal size
 
   // KOT Type

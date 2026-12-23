@@ -19,13 +19,8 @@ export default function Home() {
   const [showFilters, setShowFilters] = useState(false)
   const [dishRatings, setDishRatings] = useState<{ [key: string]: { averageRating: number; totalRatings: number } }>({})
   const [userRatings, setUserRatings] = useState<{ [key: string]: number }>({})
-  const [minLoaderTimeDone, setMinLoaderTimeDone] = useState(false)
-
   useEffect(() => {
     fetchDishes()
-    // Keep the branded loader visible for a minimum of ~5 seconds
-    const timer = setTimeout(() => setMinLoaderTimeDone(true), 5000)
-    return () => clearTimeout(timer)
   }, [])
 
   useEffect(() => {
@@ -39,7 +34,7 @@ export default function Home() {
 
   const fetchDishes = async () => {
     try {
-      const response = await fetch('/api/dishes')
+      const response = await fetch('/api/dishes', { cache: 'default' })
       const data = await response.json()
 
       if (Array.isArray(data)) {
@@ -140,8 +135,7 @@ export default function Home() {
 
   return (
     <div className="min-h-screen bg-gray-100">
-      {/* Full-screen loader while menu data loads (min ~5s, covers PWA shortcut launch) */}
-      {(loading || !minLoaderTimeDone) && <Loader />}
+      {loading && <Loader />}
 
       {/* Hero Section */}
       <div className="relative h-screen w-full overflow-hidden">

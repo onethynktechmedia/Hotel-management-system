@@ -12,34 +12,31 @@ export async function POST(request: NextRequest) {
     
     console.log('Creating order items:', items)
     
-    const createdItems = []
-    
-    for (const item of items) {
-      const { order_id, dish_id, quantity, price, status, dish_type } = item
-      
-      console.log('Creating item:', { order_id, dish_id, quantity, price, status, dish_type })
-      
-      const { data: orderItem, error } = await supabase
-        .from('order_items')
-        .insert({
-          order_id,
-          dish_id,
-          quantity,
-          price,
-          status,
-          dish_type: dish_type || 'Normal'
-        })
-        .select()
-        .single()
-      
-      if (error) {
-        console.error('Supabase error for order item:', error)
-        throw error
+    const insertRows = items.map((item: any) => {
+      const { order_id, dish_id, quantity, price, status, dish_type, item_type, special_instructions } = item
+
+      return {
+        order_id,
+        dish_id,
+        quantity,
+        price,
+        status: status ?? 'pending',
+        dish_type: dish_type || 'Normal',
+        ...(item_type !== undefined ? { item_type } : {}),
+        ...(special_instructions !== undefined ? { special_instructions } : {})
       }
-      
-      orderItem.price = parseFloat(orderItem.price)
-      createdItems.push(orderItem)
+    })
+
+    const { data: createdItems, error } = await supabase
+      .from('order_items')
+      .insert(insertRows)
+      .select()
+
+    if (error) {
+      console.error('Supabase error for order items:', error)
+      throw error
     }
+    createdItems?.forEach((item: any) => { item.price = parseFloat(item.price) })
     
     // Fetch dish details for all items
     const dishIds = [...new Set(items.map((item: any) => item.dish_id))]
@@ -60,12 +57,12 @@ export async function POST(request: NextRequest) {
     }
     
     // Attach dish data to items
-    createdItems.forEach((item: any) => {
+    createdItems?.forEach((item: any) => {
       item.dishes = dishesMap[item.dish_id] || null
       item.dish = dishesMap[item.dish_id] || null
     })
     
-    return NextResponse.json(Array.isArray(body) ? createdItems : createdItems[0])
+    return NextResponse.json(Array.isArray(body) ? createdItems : createdItems?.[0])
   } catch (error: any) {
     console.error('Error creating order items:', error)
     return NextResponse.json({ 

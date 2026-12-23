@@ -12,7 +12,13 @@ const DEFAULT_SETTINGS = {
   phone: '',
   email: '',
   gstin: '',
+  restaurant_latitude: null,
+  restaurant_longitude: null,
+  attendance_check_in_radius_m: 500,
+  attendance_check_out_radius_m: 1000,
+  attendance_out_verification_seconds: 300,
   tax_rates: { cgst: 5, sgst: 5 },
+  customer_category_rules: { regular_visits: 5, vip_visits: 10, vip_spending: 5000 },
   printer_settings: { printer_type: 'thermal_58mm', auto_print: true, paper_size: '58mm' },
   notification_settings: { new_orders: true, low_inventory: true, staff_changes: false },
   theme_settings: { primary_color: '#6B3E26', secondary_color: '#9A572D' }
@@ -44,10 +50,11 @@ export async function PUT(request: NextRequest) {
     const body = await request.json()
 
     // Ensure there is only ever one settings row
-    const { data: existing } = await supabase
+    const { data: existing, error: lookupError } = await supabase
       .from('settings')
       .select('id')
       .limit(1)
+    if (lookupError) throw lookupError
 
     let data, error
     if (existing && existing.length > 0) {
@@ -70,6 +77,14 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json(data)
   } catch (error) {
     console.error('Error saving settings:', error)
-    return NextResponse.json({ error: 'Failed to save settings' }, { status: 500 })
+    const databaseError = error as { code?: string; message?: string }
+    const missingColumns = databaseError.code === 'PGRST204' ||
+      databaseError.code === '42703' ||
+      /column .* does not exist|schema cache/i.test(databaseError.message || '')
+    return NextResponse.json({
+      error: missingColumns
+        ? 'Settings database columns are missing. Run add-waiter-attendance-gps.sql in the Supabase SQL Editor, then retry.'
+        : 'Failed to save settings'
+    }, { status: 500 })
   }
 }

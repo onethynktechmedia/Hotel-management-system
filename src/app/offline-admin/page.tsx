@@ -7,6 +7,7 @@ import { localStorageDB, LocalOrder, LocalDish, LocalTable, LocalUser, LocalOrde
 import { printWithFallback, WebUSBPrinter } from '@/lib/webusb-printer'
 import { playClickSound, playSuccessSound, playErrorSound, playPrintSound, playNotificationSound } from '@/lib/sound-effects'
 import Sidebar from '@/components/Sidebar'
+import DashboardRefreshButton from '@/components/DashboardRefreshButton'
 import { electronDB } from '@/lib/electron-db'
 
 const formatOrderId = (orderId: string) => {
@@ -79,7 +80,24 @@ export default function OfflineAdminPage() {
     setIsElectron(typeof window !== 'undefined' && window.electronAPI !== undefined)
     
     // Internet connectivity detection
-    const handleOnline = () => setIsOnline(true)
+    const handleOnline = () => {
+      setIsOnline(true)
+      if (isElectron) {
+        electronDB.syncToSupabase()
+          .then(async (result) => {
+            if (!result.success) {
+              const message = result.error || result.message || 'Automatic sync failed'
+              console.error(message)
+              alert(message)
+            }
+            await loadSyncStatus()
+          })
+          .catch((error) => {
+            console.error('Automatic sync failed:', error)
+            alert(`Automatic sync failed: ${error.message}`)
+          })
+      }
+    }
     const handleOffline = () => setIsOnline(false)
     
     window.addEventListener('online', handleOnline)
@@ -231,7 +249,7 @@ export default function OfflineAdminPage() {
     alert('Offline order created successfully!')
   }
 
-  const handleCreateBill = () => {
+  const handleCreateBill = async () => {
     playClickSound()
     if (offlineCart.length === 0) {
       playErrorSound()
@@ -245,33 +263,77 @@ export default function OfflineAdminPage() {
     }
     // Create order first, then print
     const orderId = Date.now().toString()
-    setCurrentOrderId(orderId)
+    const now = new Date().toISOString()
+    const table = tables.find(t => t.id === selectedTable)
+    const orderItems = offlineCart.map((item) => ({
+      id: `${orderId}-${item.dish_id}`,
+      order_id: orderId,
+      dish_id: item.dish_id,
+      quantity: item.quantity,
+      dish_type: item.category || item.dish_type || 'Normal',
+      dishes: {
+        id: item.dish_id,
+        name: item.name,
+        price: item.price,
+        category: item.category || '',
+        is_available: true
+      }
+    }))
 
     const offlineOrder: LocalOrder = {
       id: orderId,
       table_id: selectedTable,
-      customer_name: customerName,
+      customer_name: customerName || 'Guest',
       total_amount: calculateBillTotal(),
       status: 'pending',
       is_printed: false,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-      order_items: offlineCart.map((item) => ({
-        id: `${orderId}-${item.dish_id}`,
-        order_id: orderId,
-        dish_id: item.dish_id,
-        quantity: item.quantity,
-        dish_type: item.dish_type || 'Normal'
-      })),
-      tables: tables.find(t => t.id === selectedTable),
+      created_at: now,
+      updated_at: now,
+      order_items: orderItems,
+      tables: table,
       users: user || undefined
     }
 
     localStorageDB.addOrder(offlineOrder)
-    loadOfflineData()
 
-    // Directly print without showing preview modal
-    handlePrintBill()
+    if (isElectron) {
+      const orderSaveResult = await electronDB.query(
+        'INSERT INTO orders (id, table_id, customer_name, total_amount, status, is_printed, created_at, updated_at, synced) VALUES (?, ?, ?, ?, ?, 0, ?, ?, 0)',
+        [orderId, selectedTable, offlineOrder.customer_name, offlineOrder.total_amount, 'pending', now, now]
+      )
+      if (!orderSaveResult.success) {
+        const message = orderSaveResult.error || 'Failed to save order to the local database'
+        playErrorSound()
+        alert(message)
+        return
+      }
+      for (const item of orderItems) {
+        const itemSaveResult = await electronDB.query(
+          'INSERT INTO order_items (id, order_id, dish_id, quantity, price, dish_type, synced) VALUES (?, ?, ?, ?, ?, ?, 0)',
+          [item.id, orderId, item.dish_id, item.quantity, item.dishes.price, item.dish_type]
+        )
+        if (!itemSaveResult.success) {
+          const message = itemSaveResult.error || 'Failed to save order items to the local database'
+          playErrorSound()
+          alert(message)
+          return
+        }
+      }
+    }
+
+    loadOfflineData()
+    setCurrentOrderId(orderId)
+
+    await handlePrintBill({
+      orderId,
+      createdAt: now,
+      tableNumber: table?.table_number || 'N/A',
+      customerName: offlineOrder.customer_name,
+      customerMobile,
+      items: offlineCart.map((item) => ({ ...item })),
+      subtotal: getCartTotal(),
+      total: calculateBillTotal()
+    })
 
     // Clear cart after printing
     setOfflineCart([])
@@ -281,16 +343,30 @@ export default function OfflineAdminPage() {
     setAddedDishIds(new Set())
   }
 
-  const handlePrintBill = async () => {
+  const handlePrintBill = async (billSnapshot?: {
+    orderId: string
+    createdAt: string
+    tableNumber: number | string
+    customerName: string
+    customerMobile: string
+    items: any[]
+    subtotal: number
+    total: number
+  }) => {
     playClickSound()
     playPrintSound()
-    if (offlineCart.length === 0) {
+    const items = billSnapshot?.items || offlineCart
+    if (items.length === 0) {
       playErrorSound()
       alert('Cart is empty')
       return
     }
 
-    const tableNumber = tables.find(t => t.id === selectedTable)?.table_number || 'N/A'
+    const tableNumber = billSnapshot?.tableNumber || tables.find(t => t.id === selectedTable)?.table_number || 'N/A'
+    const customerNameForBill = billSnapshot?.customerName || customerName || 'Guest'
+    const customerMobileForBill = billSnapshot?.customerMobile || customerMobile
+    const createdAt = billSnapshot?.createdAt ? new Date(billSnapshot.createdAt) : new Date()
+    const orderId = billSnapshot?.orderId || currentOrderId
 
     try {
       let escposContent = ''
@@ -316,11 +392,14 @@ export default function OfflineAdminPage() {
 
       // Left align for bill info
       escposContent += '\x1B\x61\x00'
-      escposContent += `Bill No: DPK-${String((Date.now() % 999) + 1).padStart(3, '0')}\n`
-      escposContent += `Date: ${new Date().toLocaleDateString()}\n`
-      escposContent += `Time: ${new Date().toLocaleTimeString()}\n`
+      escposContent += `Bill No: ${orderId ? formatOrderId(orderId) : `DPK-${String((Date.now() % 999) + 1).padStart(3, '0')}`}\n`
+      escposContent += `Date: ${createdAt.toLocaleDateString()}\n`
+      escposContent += `Time: ${createdAt.toLocaleTimeString()}\n`
       escposContent += `Table: ${tableNumber}\n`
-      escposContent += `Customer: ${customerName || 'GUEST'}\n`
+      escposContent += `Customer: ${customerNameForBill}\n`
+      if (customerMobileForBill) {
+        escposContent += `Mobile: ${customerMobileForBill}\n`
+      }
       escposContent += `Payment: CASH\n`
       escposContent += '--------------------------\n'
 
@@ -331,7 +410,7 @@ export default function OfflineAdminPage() {
       escposContent += '\x1B\x21\x08' // Bold font for items
 
       // Items - Group by dish_id and dish_type
-      const groupedItems = offlineCart.reduce((acc: any[], item: any) => {
+      const groupedItems = items.reduce((acc: any[], item: any) => {
         const existing = acc.find(i => i.dish_id === item.dish_id && i.dish_type === item.dish_type)
         if (existing) {
           existing.quantity += item.quantity
@@ -356,9 +435,9 @@ export default function OfflineAdminPage() {
 
       escposContent += '--------------------------\n'
       escposContent += '\x1B\x21\x08' // Bold
-      escposContent += `Subtotal: Rs${getCartTotal().toFixed(2)}\n`
+      const subtotal = billSnapshot?.subtotal ?? getCartTotal()
+      escposContent += `Subtotal: Rs${subtotal.toFixed(2)}\n`
 
-      const subtotal = getCartTotal()
       let discount = 0
       if (billDiscountType === 'amount' && billDiscountAmount) {
         discount = parseFloat(billDiscountAmount)
@@ -375,7 +454,7 @@ export default function OfflineAdminPage() {
       escposContent += '================================\n'
       escposContent += '\x1B\x21\x11' // Double height, double width, Bold
       escposContent += 'GRAND TOTAL\n'
-      escposContent += `Rs${calculateBillTotal().toFixed(2)}\n`
+      escposContent += `Rs${(billSnapshot?.total ?? calculateBillTotal()).toFixed(2)}\n`
       escposContent += '\x1B\x21\x00' // Normal
       escposContent += '================================\n'
       escposContent += 'Thank You for Dining!\n'
@@ -387,18 +466,67 @@ export default function OfflineAdminPage() {
       // Cut paper
       escposContent += '\x1D\x56\x00' // Partial cut
 
-      const printer = new WebUSBPrinter()
-      await printer.connect()
-      await printer.print(escposContent)
-      await printer.disconnect()
+      const groupedItemsForPrint = items.reduce((acc: any[], item: any) => {
+        const existing = acc.find(i => i.dish_id === item.dish_id)
+        if (existing) existing.quantity += item.quantity
+        else acc.push({ ...item })
+        return acc
+      }, [])
+      const plainText = `
+        <div style="text-align:center;font-family:monospace;">
+          <div style="font-size:18px;font-weight:bold;">DHOLE PATIL KHANAWAL</div>
+          <div>VEG &amp; NON-VEG</div>
+          <div>================================</div>
+          <div>Sangamner</div>
+          <div>================================</div>
+          <div><strong>BILL / INVOICE</strong></div>
+          <div>================================</div>
+        </div>
+        <div style="font-family:monospace;text-align:left;">
+          <div>Bill No: ${orderId ? formatOrderId(orderId) : 'N/A'}</div>
+          <div>Date: ${createdAt.toLocaleDateString()}</div>
+          <div>Time: ${createdAt.toLocaleTimeString()}</div>
+          <div>Table: ${tableNumber}</div>
+          <div>Customer: ${customerNameForBill}</div>
+          ${customerMobileForBill ? `<div>Mobile: ${customerMobileForBill}</div>` : ''}
+          <div>Payment: CASH</div>
+          <div>--------------------------------</div>
+          <table style="width:100%;border-collapse:collapse;">
+            <tr><th style="text-align:left;">ITEM</th><th>QTY</th><th style="text-align:right;">AMOUNT</th></tr>
+            ${groupedItemsForPrint.map((item: any) => `
+              <tr>
+                <td>${item.name}</td>
+                <td style="text-align:center;">${item.quantity}</td>
+                <td style="text-align:right;">Rs${(item.price * item.quantity).toFixed(2)}</td>
+              </tr>
+            `).join('')}
+          </table>
+          <div>--------------------------------</div>
+          <div>Subtotal: Rs${subtotal.toFixed(2)}</div>
+          ${discount > 0 ? `<div>Discount: Rs${discount.toFixed(2)}</div>` : ''}
+          <div style="text-align:center;font-size:18px;font-weight:bold;margin-top:8px;">
+            GRAND TOTAL<br>Rs${(billSnapshot?.total ?? calculateBillTotal()).toFixed(2)}
+          </div>
+          <div style="text-align:center;">Thank You for Dining!<br>Visit Us Again</div>
+          <div style="text-align:center;">================================</div>
+          <div style="text-align:center;">Developed by onethynk techmedia</div>
+        </div>`
+
+      await printWithFallback(escposContent, plainText)
 
       playSuccessSound()
       alert('Bill printed successfully!')
 
       // Mark order as printed
-      const order = localStorageDB.getOrders().find(o => o.id === currentOrderId)
+      const order = localStorageDB.getOrders().find(o => o.id === (orderId || currentOrderId))
       if (order) {
         localStorageDB.updateOrder(order.id, { is_printed: true })
+        if (isElectron) {
+          await electronDB.query(
+            'UPDATE orders SET is_printed = 1, updated_at = ?, synced = 0 WHERE id = ?',
+            [new Date().toISOString(), order.id]
+          )
+        }
         loadOfflineData()
       }
     } catch (error: any) {
@@ -665,6 +793,14 @@ Visit Us Again<br>
               </h2>
             </div>
             <div className="flex items-center gap-4">
+              <DashboardRefreshButton
+                onRefresh={async () => {
+                  playClickSound()
+                  loadOfflineData()
+                  if (isElectron) await loadSyncStatus()
+                }}
+                className="p-2 rounded-full bg-[#F5F5DC] text-[#5D3A1A] hover:bg-[#DEB887] transition-colors"
+              />
               {/* Switch to Online Mode Button */}
               <button
                 onClick={() => { playClickSound(); handleSwitchToOnline() }}
@@ -879,12 +1015,8 @@ Visit Us Again<br>
                               : 'bg-[#FAEBD7] border-[#8B4513]'
                           }`}
                         >
-                          <div className="w-16 h-16 bg-white rounded-lg flex-shrink-0 flex items-center justify-center">
-                            <Utensils className="w-8 h-8 text-[#5D3A1A]" />
-                          </div>
                           <div className="flex-1 min-w-0">
-                            <h3 className="font-semibold text-gray-900 text-sm mb-1 truncate">{dish.name}</h3>
-                            <p className="text-xs text-gray-600 mb-1 truncate">{dish.category}</p>
+                            <h3 className="font-semibold text-gray-900 text-sm truncate">{dish.name}</h3>
                             <p className="text-lg font-bold text-[#5D3A1A]">₹{dish.price.toFixed(2)}</p>
                           </div>
                           <button className="bg-[#5D3A1A] text-white px-4 py-2 rounded-lg font-semibold hover:bg-[#8B4513] transition-colors">
@@ -970,16 +1102,6 @@ Visit Us Again<br>
                   )}
 
                   <div className="mt-4 space-y-2">
-                    <button
-                      onClick={() => {
-                        playClickSound()
-                        createOfflineOrder()
-                      }}
-                      disabled={offlineCart.length === 0 || !selectedTable}
-                      className="w-full bg-[#5D3A1A] text-white px-4 py-3 rounded-xl font-semibold hover:bg-[#8B4513] disabled:opacity-50 disabled:cursor-not-allowed"
-                    >
-                      Create Order
-                    </button>
                     <button
                       onClick={() => {
                         playClickSound()
@@ -1266,8 +1388,7 @@ Visit Us Again<br>
             </div>
             <div className="flex gap-3 mt-6">
               <button onClick={() => { playClickSound(); setShowBillPreview(false) }} className="flex-1 px-6 py-3 border-2 border-[#8B4513] text-[#5D3A1A] rounded-xl">Close</button>
-              <button onClick={() => { playClickSound(); handlePrintBill() }} className="flex-1 px-6 py-3 bg-[#5D3A1A] text-white rounded-xl">Print Bill</button>
-              <button onClick={() => { playClickSound(); createOfflineOrder() }} className="flex-1 px-6 py-3 bg-blue-600 text-white rounded-xl">Create Order</button>
+              <button onClick={() => { playClickSound(); handleCreateBill() }} className="flex-1 px-6 py-3 bg-[#5D3A1A] text-white rounded-xl">Print Bill</button>
             </div>
           </div>
         </div>

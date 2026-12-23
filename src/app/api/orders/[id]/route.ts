@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic'
 
 import { NextRequest, NextResponse } from 'next/server'
 import supabase from '@/lib/db'
+import { ensureOrderPaymentRecord, getConfiguredInclusiveGst } from '@/lib/accounting-tax'
 
 export async function GET(
   request: NextRequest,
@@ -31,10 +32,7 @@ export async function GET(
       .select('*')
       .eq('order_id', order.id)
 
-    if (itemsError) {
-      console.error('Error fetching items:', itemsError)
-    }
-    console.log('Items fetched:', items?.length, 'items')
+    if (itemsError) throw itemsError
 
     order.order_items = items || []
 
@@ -84,7 +82,15 @@ export async function PATCH(
     const params = await context.params
     const { id } = params
     const body = await request.json()
-    const { status, total_amount, is_printed } = body
+    const { status, total_amount, is_printed, payment_type, customer_name, customer_mobile, order_description } = body
+
+    const { data: previousOrder, error: previousOrderError } = await supabase
+      .from('orders')
+      .select('id, status, total_amount, payment_type')
+      .eq('id', id)
+      .maybeSingle()
+    if (previousOrderError) throw previousOrderError
+    if (!previousOrder) return NextResponse.json({ error: 'Order not found' }, { status: 404 })
 
     console.log('Updating order with ID:', id, 'with data:', body)
 
@@ -92,6 +98,18 @@ export async function PATCH(
     if (status !== undefined) updateData.status = status
     if (total_amount !== undefined) updateData.total_amount = total_amount
     if (is_printed !== undefined) updateData.is_printed = is_printed
+    if (payment_type !== undefined) updateData.payment_type = payment_type
+    if (customer_name !== undefined) updateData.customer_name = customer_name
+    if (customer_mobile !== undefined) updateData.customer_mobile = customer_mobile
+    if (order_description !== undefined) updateData.order_description = order_description
+
+    const isClosingPaidOrder = status === 'paid' && previousOrder.status !== 'paid'
+    const billTotal = Number(total_amount ?? previousOrder.total_amount) || 0
+    const billAmountChanged = total_amount !== undefined &&
+      Number(total_amount) !== Number(previousOrder.total_amount)
+    if (status === 'paid' && (isClosingPaidOrder || billAmountChanged)) {
+      Object.assign(updateData, await getConfiguredInclusiveGst(billTotal))
+    }
 
     const { data: order, error } = await supabase
       .from('orders')
@@ -103,6 +121,10 @@ export async function PATCH(
     if (error) {
       console.error('Supabase error updating order:', error)
       throw error
+    }
+
+    if (status === 'paid') {
+      await ensureOrderPaymentRecord(id, Number(order.total_amount) || 0, payment_type || previousOrder.payment_type)
     }
 
     console.log('Order updated successfully:', order.id, 'new status:', order.status)

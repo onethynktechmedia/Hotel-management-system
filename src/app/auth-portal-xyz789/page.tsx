@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { User } from '@/types'
 import { playClickSound, playSuccessSound, playErrorSound } from '@/lib/sound-effects'
+import { startAuthSession } from '@/lib/session'
 
 export default function LoginPage() {
   const router = useRouter()
@@ -87,10 +88,7 @@ export default function LoginPage() {
       document.cookie = `hotel_user_id=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT`
       document.cookie = `hotel_user_name=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT`
 
-      // Set new cookies
-      document.cookie = `hotel_session=${data.session_token || data.user.id}; path=/; secure; samesite=strict; max-age=86400`
-      document.cookie = `hotel_role=${data.user.role}; path=/; secure; samesite=strict; max-age=86400`
-      document.cookie = `hotel_user_id=${data.user.id}; path=/; secure; samesite=strict; max-age=86400`
+      startAuthSession(data.user, data.session_token, process.env.NODE_ENV === 'production')
       
       // Store minimal user data in localStorage for UI (non-sensitive)
       localStorage.setItem('user_name', data.user.name || '')

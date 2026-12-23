@@ -4,13 +4,37 @@ import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import supabase from '@/lib/db'
 import { User, Order, Dish, Table, CartItem } from '@/types'
-import { LogOut, ShoppingCart, Plus, Minus, ArrowLeft, Users, Clock, CheckCircle, X, Crown, Printer, RotateCcw, History, UtensilsCrossed, Link as LinkIcon, Bell, Search } from 'lucide-react'
+import { LogOut, ShoppingCart, Plus, Minus, ArrowLeft, Users, Clock, CheckCircle, X, Crown, Printer, RotateCcw, History, UtensilsCrossed, Link as LinkIcon, Bell, Search, MapPin, Navigation } from 'lucide-react'
 import { playClickSound, playSuccessSound, playErrorSound, playPrintSound, playNotificationSound } from '@/lib/sound-effects'
 import GoogleTranslate from '@/components/GoogleTranslate'
 import DPKLoader from '@/components/DPKLoader'
+import DashboardRefreshButton from '@/components/DashboardRefreshButton'
 import { printSilently, generateKOTESCPOS } from '@/lib/webusb-printer'
+import { WAITER_SESSION_DURATION_MS, WAITER_SESSION_EXPIRY_KEY } from '@/lib/session'
 
 type Step = 'tables' | 'order-options' | 'dishes' | 'cart' | 'success' | 'alter-table' | 'repeat-order' | 'bill-preview' | 'previous-orders' | 'active-orders'
+
+type CustomerFavorite = { name: string; count: number }
+type CustomerProfile = {
+  id: string | null
+  name: string
+  mobile: string
+  totalVisits: number
+  totalOrders: number
+  totalSpending: number
+  lastVisit: string | null
+  favoriteItems: CustomerFavorite[]
+  favoriteThalis: CustomerFavorite[]
+  spicePreference: string | null
+  lastOrdered: string | null
+  lastInstruction: string
+  category: 'New' | 'Returning' | 'Regular' | 'VIP'
+  isNew: boolean
+}
+type CustomerRecognitionToast =
+  | { type: 'new' }
+  | { type: 'repeat'; name: string; totalVisits: number }
+  | { type: 'error' }
 
 // Utility function to format order ID as DPK-XXX
 const formatOrderId = (orderId: string) => {
@@ -20,6 +44,13 @@ const formatOrderId = (orderId: string) => {
   }, 0)
   const orderNumber = (hash % 999) + 1 // Ensure it's between 1-999
   return `DPK-${String(orderNumber).padStart(3, '0')}`
+}
+
+const normalizeCustomerMobile = (value: string) => {
+  const digits = value.replace(/\D/g, '')
+  if (digits.length === 12 && digits.startsWith('91')) return digits.slice(2)
+  if (digits.length === 11 && digits.startsWith('0')) return digits.slice(1)
+  return digits
 }
 
 export default function WaiterPage() {
@@ -56,13 +87,62 @@ export default function WaiterPage() {
   const [previousOrderCount, setPreviousOrderCount] = useState(0)
   const [customerName, setCustomerName] = useState('')
   const [customerMobile, setCustomerMobile] = useState('')
+  const [customerProfile, setCustomerProfile] = useState<CustomerProfile | null>(null)
+  const [customerRecognitionToast, setCustomerRecognitionToast] = useState<CustomerRecognitionToast | null>(null)
+  const lastCustomerLookupMobile = useRef('')
   const [orderDescription, setOrderDescription] = useState('')
   const [tableFilter, setTableFilter] = useState<string>('all')
   const [searchTerm, setSearchTerm] = useState<string>('')
   const [dishSearchTerm, setDishSearchTerm] = useState('')
+  const [isDishSearchActive, setIsDishSearchActive] = useState(false)
   const [showProfileDropdown, setShowProfileDropdown] = useState(false)
+  const [gpsStatus, setGpsStatus] = useState<'idle' | 'requesting' | 'tracking' | 'denied' | 'configured'>('idle')
+  const [gpsMessage, setGpsMessage] = useState('GPS permission has not been started')
+  const [todayAttendance, setTodayAttendance] = useState<any>(null)
 
   const dishTypes = ['Normal', 'Medium', 'Spicy', 'Extra Spicy']
+
+  useEffect(() => {
+    const mobile = normalizeCustomerMobile(customerMobile)
+    if (!/^[6-9]\d{9}$/.test(mobile)) {
+      lastCustomerLookupMobile.current = ''
+      setCustomerProfile(null)
+      return
+    }
+    if (lastCustomerLookupMobile.current === mobile) return
+
+    let active = true
+    const lookupCustomer = async () => {
+      try {
+        const response = await fetch(`/api/customers?mobile=${encodeURIComponent(mobile)}`)
+        if (!response.ok) throw new Error('Customer lookup failed')
+        const profile = await response.json() as CustomerProfile
+        if (!active) return
+        const isNewCustomer = !profile.id && profile.totalVisits === 0
+        lastCustomerLookupMobile.current = mobile
+        setCustomerProfile(profile)
+        if (!isNewCustomer && profile.name) setCustomerName(profile.name)
+        setCustomerRecognitionToast(isNewCustomer
+          ? { type: 'new' }
+          : { type: 'repeat', name: profile.name, totalVisits: profile.totalVisits })
+      } catch (error) {
+        if (!active) return
+        console.error('Customer recognition failed:', error)
+        setCustomerRecognitionToast({ type: 'error' })
+      }
+    }
+    void lookupCustomer()
+
+    return () => {
+      active = false
+    }
+  }, [customerMobile])
+
+  useEffect(() => {
+    if (!customerRecognitionToast) return
+    const timeout = window.setTimeout(() => setCustomerRecognitionToast(null), 8000)
+    return () => window.clearTimeout(timeout)
+  }, [customerRecognitionToast])
 
   // Close dropdown when clicking outside
   useEffect(() => {
@@ -127,6 +207,113 @@ export default function WaiterPage() {
     }
 
     verifySession()
+  }, [router])
+
+  useEffect(() => {
+    if (!user) return
+    let watchId: number | null = null
+    let lastSent = 0
+
+    const refreshAttendance = async () => {
+      try {
+        const response = await fetch('/api/attendance')
+        if (!response.ok) return
+        const records = await response.json()
+        const date = new Date().toISOString().slice(0, 10)
+        setTodayAttendance(records.find((record: any) =>
+          (record.waiter_id || record.staff_id) === user.id && record.date?.slice(0, 10) === date
+        ) || null)
+      } catch {
+        // Attendance status remains available on the next successful refresh.
+      }
+    }
+
+    refreshAttendance()
+    const statusInterval = window.setInterval(refreshAttendance, 30000)
+
+    if (!navigator.geolocation) {
+      setGpsStatus('denied')
+      setGpsMessage('Geolocation is not supported by this browser')
+      return () => window.clearInterval(statusInterval)
+    }
+
+    setGpsStatus('requesting')
+    setGpsMessage('Requesting location permission...')
+    watchId = navigator.geolocation.watchPosition(
+      async position => {
+        setGpsStatus('tracking')
+        setGpsMessage(`Location active • accuracy ${Math.round(position.coords.accuracy)}m`)
+        const now = Date.now()
+        if (now - lastSent < 30000) return
+        lastSent = now
+        try {
+          const response = await fetch('/api/attendance', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'location_update',
+              latitude: position.coords.latitude,
+              longitude: position.coords.longitude,
+              accuracy_m: position.coords.accuracy
+            })
+          })
+          const result = await response.json()
+          if (!response.ok) {
+            setGpsStatus('configured')
+            setGpsMessage(result.error || 'GPS is not ready')
+            return
+          }
+          setTodayAttendance(result.attendance)
+        } catch {
+          setGpsMessage('Location active, but the server is offline')
+        }
+      },
+      error => {
+        setGpsStatus('denied')
+        setGpsMessage(error.code === 1 ? 'Location permission denied' : 'Unable to determine location')
+      },
+      { enableHighAccuracy: true, maximumAge: 15000, timeout: 20000 }
+    )
+
+    return () => {
+      window.clearInterval(statusInterval)
+      if (watchId !== null) navigator.geolocation.clearWatch(watchId)
+    }
+  }, [user])
+
+  useEffect(() => {
+    const role = document.cookie
+      .split('; ')
+      .find(row => row.startsWith('hotel_role='))
+      ?.split('=')[1]
+    if (role !== 'waiter') return
+
+    // Give sessions created before this expiry was introduced a fresh 12-hour window.
+    let expiresAt = Number(localStorage.getItem(WAITER_SESSION_EXPIRY_KEY))
+    if (!expiresAt || !Number.isFinite(expiresAt)) {
+      expiresAt = Date.now() + WAITER_SESSION_DURATION_MS
+      localStorage.setItem(WAITER_SESSION_EXPIRY_KEY, String(expiresAt))
+    }
+
+    let expired = false
+    const expireSession = () => {
+      if (expired || Date.now() < expiresAt) return
+      expired = true
+      void fetch('/api/auth/logout', { method: 'POST' }).finally(() => {
+        localStorage.clear()
+        router.replace('/auth-portal-xyz789')
+      })
+    }
+
+    const timeout = window.setTimeout(expireSession, Math.max(0, expiresAt - Date.now()))
+    document.addEventListener('visibilitychange', expireSession)
+    window.addEventListener('focus', expireSession)
+
+    return () => {
+      window.clearTimeout(timeout)
+      document.removeEventListener('visibilitychange', expireSession)
+      window.removeEventListener('focus', expireSession)
+    }
   }, [router])
 
   const fetchData = async () => {
@@ -210,6 +397,10 @@ export default function WaiterPage() {
     setCart([])
     setTableOrders([])
     setSelectedItemsToRepeat([])
+    setCustomerName('')
+    setCustomerMobile('')
+    setCustomerProfile(null)
+    setCustomerRecognitionToast(null)
     setCurrentStep('tables')
   }
 
@@ -492,6 +683,7 @@ export default function WaiterPage() {
         dish_type: dishType
       }])
     }
+
   }
 
   const removeFromCart = (dishId: string, dishType: string = 'Normal') => {
@@ -536,10 +728,13 @@ export default function WaiterPage() {
       // Check if there's already a pending order for this table and customer
       const existingOrdersResponse = await fetch('/api/orders')
       const allOrders = await existingOrdersResponse.json()
+      const currentMobile = normalizeCustomerMobile(customerMobile)
       const existingOrder = orderType === 'Parcel' ? null : allOrders.find((o: any) =>
         o.table_id === selectedTable?.id &&
         o.status === 'pending' &&
-        (o.customer_name === customerName || (!o.customer_name && !customerName))
+        (currentMobile
+          ? String(o.customer_mobile || '').replace(/\D/g, '') === currentMobile
+          : (o.customer_name === customerName || (!o.customer_name && !customerName)))
       )
 
       let orderData: any
@@ -556,7 +751,10 @@ export default function WaiterPage() {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            total_amount: newTotal
+            total_amount: newTotal,
+            customer_name: customerName || existingOrder.customer_name || null,
+            customer_mobile: customerMobile || existingOrder.customer_mobile || null,
+            order_description: orderDescription || existingOrder.order_description || null
           })
         })
 
@@ -716,6 +914,28 @@ export default function WaiterPage() {
         console.log(`Notifications sent to ${kitchenAndAdminUsers.length} kitchen/admin users`)
       }
 
+      let customerRegistrationFailed = false
+      const mobile = normalizeCustomerMobile(customerMobile)
+      if (/^[6-9]\d{9}$/.test(mobile) && customerName.trim() && !customerProfile?.id) {
+        try {
+          const customerResponse = await fetch('/api/customers', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              name: customerName.trim(),
+              mobile
+            })
+          })
+          if (!customerResponse.ok) {
+            customerRegistrationFailed = true
+            console.error('Order placed but customer profile registration failed:', await customerResponse.text())
+          }
+        } catch (customerError) {
+          customerRegistrationFailed = true
+          console.error('Order placed but customer profile registration failed:', customerError)
+        }
+      }
+
       // Play success sound
       playSuccessSound()
 
@@ -768,6 +988,12 @@ export default function WaiterPage() {
       setCart([])
       setSelectedTable(null)
       setCustomerName('')
+      setCustomerMobile('')
+      setCustomerProfile(null)
+      setCustomerRecognitionToast(null)
+      if (customerRegistrationFailed) {
+        alert('Order placed successfully, but the customer profile could not be saved. Please register the customer again.')
+      }
 
       // Refresh data
       await fetchData()
@@ -1616,6 +1842,10 @@ ${itemsList}
                 <span className="w-2 h-2 bg-amber-500 rounded-full animate-pulse"></span>
                 <span className="text-gray-900 text-sm font-medium">Online</span>
               </div>
+              <DashboardRefreshButton
+                onRefresh={() => { playClickSound(); return fetchData() }}
+                className="p-2 rounded-xl bg-amber-100 text-amber-900 hover:bg-amber-200 transition-colors"
+              />
               {/* Language Selector */}
               <GoogleTranslate variant="white" />
               {/* User Profile */}
@@ -1656,8 +1886,8 @@ ${itemsList}
               </div>
             </div>
           </div>
-          {/* Search Bar */}
-          <div className="pb-4">
+          {/* Table number search stays out of the way while searching the menu. */}
+          {!(currentStep === 'dishes' && isDishSearchActive) && <div className="pb-4">
             <div className=" border border-brown-200 rounded-xl px-4 py-3 flex items-center justify-between">
               <div className="flex items-center gap-2 flex-1">
                 <svg className="w-5 h-5 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1682,7 +1912,7 @@ ${itemsList}
                 </button>
               )}
             </div>
-          </div>
+          </div>}
         </div>
       </nav>
       )}
@@ -1691,6 +1921,26 @@ ${itemsList}
         {/* Step 1: Tables Selection */}
         {currentStep === 'tables' && (
           <div>
+            <div className="mb-6 rounded-2xl border-2 border-[#DEB887] bg-white p-4 shadow-sm">
+              <div className="flex items-start gap-3">
+                <div className={`mt-0.5 flex h-10 w-10 items-center justify-center rounded-full ${gpsStatus === 'tracking' ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-800'}`}>
+                  {gpsStatus === 'tracking' ? <Navigation className="h-5 w-5" /> : <MapPin className="h-5 w-5" />}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="font-bold text-[#5D3A1A]">GPS Attendance</p>
+                  <p className={`mt-1 text-sm ${gpsStatus === 'tracking' ? 'text-green-700' : 'text-gray-600'}`}>{gpsMessage}</p>
+                  {todayAttendance ? (
+                    <div className="mt-3 flex flex-wrap gap-3 text-sm">
+                      <span className="rounded-full bg-[#F5F5DC] px-3 py-1 font-semibold text-[#6B3E26]">Status: {todayAttendance.check_out_at || todayAttendance.check_out ? 'Checked out' : 'Working'}</span>
+                      <span className="rounded-full bg-[#F5F5DC] px-3 py-1 text-[#6B3E26]">In: {todayAttendance.check_in_at ? new Date(todayAttendance.check_in_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : todayAttendance.check_in || '-'}</span>
+                      <span className="rounded-full bg-[#F5F5DC] px-3 py-1 text-[#6B3E26]">Out: {todayAttendance.check_out_at ? new Date(todayAttendance.check_out_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : todayAttendance.check_out || '-'}</span>
+                    </div>
+                  ) : (
+                    <p className="mt-2 text-sm text-gray-500">Today&apos;s attendance status will appear after GPS tracking starts.</p>
+                  )}
+                </div>
+              </div>
+            </div>
             <div className="flex flex-col sm:flex-row gap-3 mb-6">
               <button
                 onClick={() => { playClickSound(); setOrderType('Normal'); setSelectedTable(null) }}
@@ -2296,15 +2546,23 @@ ${itemsList}
                   id="waiter-dish-search"
                   type="search"
                   value={dishSearchTerm}
-                  onChange={(event) => setDishSearchTerm(event.target.value)}
+                  onChange={(event) => {
+                    setDishSearchTerm(event.target.value)
+                    setIsDishSearchActive(true)
+                  }}
+                  onFocus={() => setIsDishSearchActive(true)}
                   placeholder="Search dishes by name..."
                   className="w-full rounded-xl border border-amber-200 bg-white py-3 pl-10 pr-11 text-sm text-gray-900 shadow-sm outline-none transition focus:border-amber-700 focus:ring-2 focus:ring-amber-200"
                 />
-                {dishSearchTerm && (
+                {(dishSearchTerm || isDishSearchActive) && (
                   <button
                     type="button"
-                    onClick={() => { playClickSound(); setDishSearchTerm('') }}
-                    aria-label="Clear dish search"
+                    onClick={() => {
+                      playClickSound()
+                      setDishSearchTerm('')
+                      setIsDishSearchActive(false)
+                    }}
+                    aria-label={dishSearchTerm ? 'Clear dish search' : 'Finish dish search'}
                     className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-gray-500 transition hover:bg-amber-50 hover:text-gray-900"
                   >
                     <X className="h-4 w-4" />
@@ -2313,25 +2571,27 @@ ${itemsList}
               </div>
             </div>
 
-            {/* Category Filter */}
-            <div className="flex flex-wrap gap-1 sm:gap-2 mb-2 sm:mb-3">
-              {categories.map((category) => (
-                <button
-                  key={category}
-                  onClick={() => { playClickSound(); setSelectedCategory(category) }}
-                  className={`px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg text-xs font-semibold transition-all duration-300 ${
-                    selectedCategory === category
-                      ? 'bg-[#5D3A1A] text-white shadow-lg'
-                      : 'bg-white text-gray-900 hover:bg-[#F5F5DC] border-2 border-amber-200'
-                  }`}
-                >
-                  {category === 'all' ? 'All' : category}
-                </button>
-              ))}
-            </div>
+            {!isDishSearchActive && (
+              <>
+                {/* Category Filter */}
+                <div className="flex flex-wrap gap-1 sm:gap-2 mb-2 sm:mb-3">
+                  {categories.map((category) => (
+                    <button
+                      key={category}
+                      onClick={() => { playClickSound(); setSelectedCategory(category) }}
+                      className={`px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg text-xs font-semibold transition-all duration-300 ${
+                        selectedCategory === category
+                          ? 'bg-[#5D3A1A] text-white shadow-lg'
+                          : 'bg-white text-gray-900 hover:bg-[#F5F5DC] border-2 border-amber-200'
+                      }`}
+                    >
+                      {category === 'all' ? 'All' : category}
+                    </button>
+                  ))}
+                </div>
 
-            {/* Food Type Filter */}
-            <div className="flex flex-wrap gap-2 mb-3 sm:mb-4">
+                {/* Food Type Filter */}
+                <div className="flex flex-wrap gap-2 mb-3 sm:mb-4">
               <button
                 onClick={() => { playClickSound(); setSelectedFoodType('all') }}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
@@ -2368,7 +2628,9 @@ ${itemsList}
                 </div>
                 Non-Veg
               </button>
-            </div>
+                </div>
+              </>
+            )}
 
             {/* Customer Name Input */}
             {/* Dishes List */}
@@ -2409,6 +2671,7 @@ ${itemsList}
                           {dishTypes.map(type => <option key={type} value={type}>{type}</option>)}
                         </select>
                         <button
+                          onPointerDown={(event) => event.preventDefault()}
                           onClick={() => { playClickSound(); addToCart(dish, selectedType) }}
                           disabled={!dish.is_available}
                           aria-label={itemCount > 0 ? `${itemCount} ${dish.name} added` : `Add ${dish.name}`}
@@ -2477,30 +2740,41 @@ ${itemsList}
                           </div>
                         </td>
                         <td className="px-2 sm:px-3 py-2 text-center">
-                          <div className="flex items-center gap-1 justify-center">
+                          <div className="flex items-center gap-2 justify-center">
+                            {(() => {
+                              const selectedType = selectedDishTypes[dish.id] || 'Normal'
+                              const itemCount = cart
+                                .filter(item => item.dish_id === dish.id && item.dish_type === selectedType)
+                                .reduce((total, item) => total + item.quantity, 0)
+                              return (
+                                <>
                             <select
-                              value={selectedDishTypes[dish.id] || 'Normal'}
+                              value={selectedType}
                               onChange={(e) => setSelectedDishTypes({...selectedDishTypes, [dish.id]: e.target.value})}
-                              className="text-xs border border-amber-300 rounded px-1 py-1 bg-white"
+                              className="h-8 w-[84px] rounded-md border border-amber-300 bg-white px-1.5 text-[11px] sm:w-[92px] sm:text-xs"
                             >
                               {dishTypes.map(type => (
                                 <option key={type} value={type}>{type}</option>
                               ))}
                             </select>
                             <button
-                              onClick={() => { playClickSound(); playClickSound(); addToCart(dish, selectedDishTypes[dish.id] || 'Normal') }}
+                              onPointerDown={(event) => event.preventDefault()}
+                              onClick={() => { playClickSound(); addToCart(dish, selectedType) }}
                               disabled={!dish.is_available}
-                              className={`flex items-center justify-center gap-1 px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg font-semibold transition-all duration-300 text-xs border-2 ${
+                              aria-label={itemCount > 0 ? `${itemCount} ${dish.name} added` : `Add ${dish.name}`}
+                              className={`flex h-11 min-w-[80px] items-center justify-center gap-1 rounded-lg border-2 px-3 text-sm font-semibold transition-all duration-300 ${
                                 !dish.is_available
                                   ? 'bg-amber-300 text-gray-900 border-amber-300 cursor-not-allowed'
-                                  : cart.some(item => item.dish_id === dish.id && item.dish_type === (selectedDishTypes[dish.id] || 'Normal'))
+                                  : itemCount > 0
                                     ? 'bg-white text-gray-900 border-amber-900 hover:bg-amber-100'
                                     : 'bg-[#5D3A1A] text-white border-[#5D3A1A] hover:bg-[#8B4513]'
                               }`}
                             >
-                              <Plus className="w-3 h-3" />
-                              <span className="hidden sm:inline">Add</span>
+                              {itemCount > 0 ? itemCount : <><Plus className="h-4 w-4" /><span>Add</span></>}
                             </button>
+                                </>
+                              )
+                            })()}
                           </div>
                         </td>
                       </tr>
@@ -2646,11 +2920,40 @@ ${itemsList}
                     <input
                       type="tel"
                       value={customerMobile}
-                      onChange={(e) => setCustomerMobile(e.target.value)}
+                      onChange={(e) => {
+                        setCustomerMobile(e.target.value)
+                        setCustomerProfile(null)
+                        setCustomerRecognitionToast(null)
+                      }}
                       placeholder="Enter mobile number"
                       className="w-full px-4 py-2 border-2 border-amber-200 rounded-xl focus:border-amber-500 focus:outline-none text-sm"
                     />
                   </div>
+                  {customerRecognitionToast && (
+                    <div
+                      className={`rounded-xl border px-4 py-3 shadow-sm ${
+                        customerRecognitionToast.type === 'new'
+                          ? 'border-blue-200 bg-blue-50 text-blue-900'
+                          : customerRecognitionToast.type === 'repeat'
+                            ? 'border-green-200 bg-green-50 text-green-900'
+                            : 'border-red-200 bg-red-50 text-red-900'
+                      }`}
+                      role={customerRecognitionToast.type === 'error' ? 'alert' : 'status'}
+                      aria-live="polite"
+                    >
+                      {customerRecognitionToast.type === 'new' ? (
+                        <p className="font-bold">🆕 NEW CUSTOMER!</p>
+                      ) : customerRecognitionToast.type === 'repeat' ? (
+                        <>
+                          <p className="font-bold">⭐ REPEAT CUSTOMER!</p>
+                          <p className="mt-1 text-sm">{customerRecognitionToast.name || 'Customer'}</p>
+                          <p className="text-sm">Total Previous Visits: {customerRecognitionToast.totalVisits} {customerRecognitionToast.totalVisits === 1 ? 'time' : 'times'}</p>
+                        </>
+                      ) : (
+                        <p className="text-sm font-semibold">Could not verify customer. Please check the connection and try again.</p>
+                      )}
+                    </div>
+                  )}
                   <div>
                     <label className="block text-sm font-semibold text-gray-900 mb-2">Order Description (Optional)</label>
                     <textarea

@@ -1,12 +1,13 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import supabase from '@/lib/db'
 import { Order, OrderItem, Dish, Table, User } from '@/types'
 import { LogOut, Printer, CheckCircle, Clock, ChefHat, UtensilsCrossed, AlertCircle, History } from 'lucide-react'
 import { playClickSound, playSuccessSound, playPrintSound, playNotificationSound } from '@/lib/sound-effects'
 import GoogleTranslate from '@/components/GoogleTranslate'
+import DashboardRefreshButton from '@/components/DashboardRefreshButton'
 import { printSilently, generateKOTESCPOS, generateKOTPlainText } from '@/lib/webusb-printer'
 
 // Utility function to format order ID as DPK-XXX
@@ -59,8 +60,12 @@ export default function ChefStation() {
   const [updating, setUpdating] = useState<string | null>(null)
   const [filterStatus, setFilterStatus] = useState<'all' | 'pending' | 'served' | 'preparing'>('all')
   const [previousOrderCount, setPreviousOrderCount] = useState(0)
+  const isFetchingData = useRef(false)
 
   useEffect(() => {
+    let refreshInterval: ReturnType<typeof setInterval> | null = null
+    let isCancelled = false
+
     const verifySession = async () => {
       try {
         // Check role from cookie first for quick redirect
@@ -82,6 +87,8 @@ export default function ChefStation() {
           return
         }
 
+        if (isCancelled) return
+
         // Check if user has kitchen, admin, or waiter role
         if (!['kitchen', 'admin', 'waiter'].includes(data.user.role)) {
           router.push('/auth-portal-xyz789')
@@ -90,6 +97,11 @@ export default function ChefStation() {
 
         setUser(data.user)
         fetchData()
+
+        // Keep newly created orders visible while realtime subscriptions are disabled.
+        refreshInterval = setInterval(() => {
+          if (navigator.onLine) fetchData()
+        }, 2000)
 
         // Temporarily disable real-time subscriptions to prevent overwriting local state
         // TODO: Re-enable after fixing database RLS issues
@@ -118,12 +130,18 @@ export default function ChefStation() {
     }
 
     verifySession()
+    return () => {
+      isCancelled = true
+      if (refreshInterval) clearInterval(refreshInterval)
+    }
   }, [router])
 
   const fetchData = async () => {
+    if (isFetchingData.current) return
+    isFetchingData.current = true
     try {
       const [ordersRes, dishesRes, tablesRes] = await Promise.all([
-        fetch('/api/orders').then(res => res.json()),
+        fetch('/api/orders?status=pending,confirmed,preparing,ready,served').then(res => res.json()),
         fetch('/api/dishes').then(res => res.json()),
         fetch('/api/tables').then(res => res.json())
       ])
@@ -144,21 +162,19 @@ export default function ChefStation() {
 
       // Fetch order items for each order
       const itemsMap: {[key: string]: OrderItem[]} = {}
-      for (const order of activeOrders) {
+      await Promise.all(activeOrders.map(async order => {
         try {
           const itemsRes = await fetch(`/api/orders/${order.id}/items`)
-          if (itemsRes.ok) {
-            const items = await itemsRes.json()
-            itemsMap[order.id] = items
-          }
+          if (itemsRes.ok) itemsMap[order.id] = await itemsRes.json()
         } catch (error) {
           console.error(`Error fetching items for order ${order.id}:`, error)
         }
-      }
+      }))
       setOrderItems(itemsMap)
     } catch (error) {
       console.error('Error fetching data:', error)
     } finally {
+      isFetchingData.current = false
       setLoading(false)
     }
   }
@@ -554,6 +570,10 @@ export default function ChefStation() {
             </div>
             <div className="flex items-center gap-2">
               <GoogleTranslate variant="brown" />
+              <DashboardRefreshButton
+                onRefresh={() => { playClickSound(); return fetchData() }}
+                className="p-2 rounded-xl bg-[#F5F0E8] text-[#8B4513] hover:bg-[#E8DFD0] transition-colors"
+              />
               <button
                 onClick={handleLogout}
                 className="flex items-center gap-2 bg-[#F5F0E8] text-[#8B4513] px-3 py-2 rounded-xl font-semibold hover:bg-[#E8DFD0] transition-all text-sm"
@@ -742,7 +762,7 @@ export default function ChefStation() {
                       {/* Table Number - Centered */}
                       <div className="text-center mb-2">
                         <p className="text-4xl font-black text-[#8B4513] tracking-tight">
-                          Table {table?.table_number || 'N/A'}
+                          {order.order_type === 'Parcel' || !order.table_id ? 'PARCEL ORDER' : `Table ${table?.table_number || 'N/A'}`}
                         </p>
                       </div>
 
